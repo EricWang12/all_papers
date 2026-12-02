@@ -253,7 +253,7 @@ footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 3rem; font-siz
     <a href="https://arxiv.org/abs/2611.31098">arXiv</a><a href="https://arxiv.org/pdf/2611.31098v1">PDF</a>
     <a href="https://real2worlds2real.github.io/">Project page</a><a href="https://github.com/real2worlds2real/real2worlds2real">Code</a>
   </p>
-  <p class="filed">归档到 <b>Agent-centric real-to-sim</b>：coding agent 从 RGB 视频建 digital twin、扩成 digital cousins、标定物理，正是这个文件夹的核心问题；后半段的 agent 自动做 policy 开发也和 <b>Robotic harness</b> 相关。代码 2026-11-27 放出，我们实跑了例子的物体部分，见 <a href="#code">Code</a>。</p>
+  <p class="filed">归档到 <b>Agent-centric real-to-sim</b>：coding agent 从 RGB 视频建 digital twin、扩成 digital cousins、标定物理，正是这个文件夹的核心问题；后半段的 agent 自动做 policy 开发也和 <b>Robotic harness</b> 相关。代码 2026-11-27 放出，我们用例子的照片实跑了物体和整场景，见 <a href="#code">Code</a>。</p>
 </header>
 
 <section id="tldr" class="tldr">
@@ -756,8 +756,8 @@ flowchart TD
 
 <section id="code">
   <p class="eyebrow">Code · 实跑（不在论文里）</p>
-  <h2>代码 11-27 放出：拿论文那张桌面照片，GPT-6 agent 25.5 分钟建出能拧上的瓶 + 盖</h2>
-  <p class="note" style="margin-top:.4rem">这一节的数字全部来自我们自己的实跑（Real2Sim code audit，2026-11-29，jungaocv-server1），不是论文的数字。代码：<a href="https://github.com/real2worlds2real/real2worlds2real">real2worlds2real/real2worlds2real</a> @ <code>576cbd5</code>（MIT）。</p>
+  <h2>代码 11-27 放出：拿论文那张桌面照片，GPT-6 agent 25.5 分钟建出能拧上的瓶 + 盖；96 分钟建出整张桌子，但它自己没验收</h2>
+  <p class="note" style="margin-top:.4rem">这一节的数字全部来自我们自己的实跑（Real2Sim code audit，物体 2026-11-29，整场景 2026-12-02），不是论文的数字。代码：<a href="https://github.com/real2worlds2real/real2worlds2real">real2worlds2real/real2worlds2real</a> @ <code>576cbd5</code>（MIT）。</p>
 
   <h3>论文的 stage 在代码里在哪</h3>
   <div class="table-wrap">
@@ -765,7 +765,8 @@ flowchart TD
       <tr><th>论文</th><th>代码</th><th>放出</th><th>我们跑了吗</th></tr>
       <tr><td>Harness</td><td><code>real2sim/src/real2sim_harness</code>：20 多个工具、40 个 skill、bwrap 沙箱</td><td><span class="win">✓</span></td><td><span class="win">✓</span></td></tr>
       <tr><td>Stage 1 twin · 物体路线</td><td><code>real2sim-harness task init</code> → agent 写 Blender 脚本 → 仿真检查</td><td><span class="win">✓</span></td><td><span class="win">✓ 瓶 + 盖</span></td></tr>
-      <tr><td>Stage 1 twin · 度量场景路线</td><td><code>pipeline/run_session.sh</code>，关卡 S0–S6</td><td><span class="win">✓</span></td><td><span class="gap">停在 S0 之后</span>：要带标定的环绕视频</td></tr>
+      <tr><td>Stage 1 twin · 度量场景路线</td><td><code>pipeline/run_session.sh</code>，关卡 S0–S6</td><td><span class="win">✓</span></td><td><span class="gap">照片走不了</span>：task zone 要 COLMAP 从环绕视频算出的相机位姿；<code>completion</code> 背景、<code>prior</code> 尺度只管房间和尺度</td></tr>
+      <tr><td>Stage 1 twin · 场景工作流</td><td><code>real2sim-harness task init --scene</code>：每个物体一个子任务 → 组装 → PhysX 整场景检查</td><td><span class="win">✓</span></td><td><span class="win">建出 + 静置通过</span>，<span class="gap">没验收</span>（实跑 2）</td></tr>
       <tr><td>Stage 2 cousins</td><td>skill <code>generate-functional-cousins</code> / <code>generate-scene-cousins</code></td><td><span class="win">✓</span></td><td>没跑</td></tr>
       <tr><td>Stage 3 物理标定</td><td>skill <code>calibrate-observed-physics</code></td><td><span class="win">✓</span></td><td>没跑</td></tr>
       <tr><td>Stage 4 policy</td><td><code>policy_development/</code>：通用 station + reward 库</td><td><span class="gap">部分</span>：缺任务定义、仿真后端、真机 worker</td><td>没跑</td></tr>
@@ -774,7 +775,7 @@ flowchart TD
     </table>
   </div>
 
-  <h3>实跑：一张照片 → 验收通过的瓶 + 盖</h3>
+  <h3>实跑 1：一张照片 → 验收通过的瓶 + 盖</h3>
   <div class="flow"><pre>
 flowchart TD
   I["<b>输入</b><br/><span class='ex'>capture.jpg 一张照片</span>"] --> A["<b>task init + 查能力</b><br/><span class='ex'>3.2 min</span>"]
@@ -835,7 +836,7 @@ flowchart TD
     <table class="grid">
       <tr><th></th><th>论文 / 项目页</th><th>我们的实跑</th></tr>
       <tr><td>输入</td><td>桌面 RGB 视频</td><td>一张照片 <span class="ex">3840×2160</span>（视频没公开）</td></tr>
-      <tr><td>尺度</td><td>量出盖 <span class="ex">⌀ 50 mm</span>、闭合总高 <span class="ex">190 mm</span></td><td><span class="gap">假设</span>瓶高 <span class="ex">240 mm</span></td></tr>
+      <tr><td>尺度</td><td>量出盖 <span class="ex">⌀ 50 mm</span>、闭合总高 <span class="ex">190 mm</span></td><td><span class="gap">假设</span>瓶高 <span class="ex">240 mm</span>；整场景那轮按照片改成 <span class="ex">216 mm</span></td></tr>
       <tr><td>螺纹</td><td><span class="ex">4.5 mm</span> 导程，<span class="ex">0.22 mm</span> 间隙</td><td><span class="gap">假设</span> <span class="ex">6 mm</span> 导程，<span class="ex">0.45 mm</span> 间隙</td></tr>
       <tr><td>螺纹在哪个仿真器里测</td><td>Fig. 3 这一格标的工具是 PhysX + contacts</td><td><span class="gap">Newton</span>（要另装）；物体路线的 PhysX 导出会把两个部件融成一个刚体。PhysX 螺纹测试只接在度量场景路线里</td></tr>
       <tr><td>测了哪些动作</td><td>拧开、脱开、重新咬合、拧到底</td><td>拧上、到底、撤力后保持</td></tr>
@@ -848,7 +849,103 @@ flowchart TD
     <div class="mat"><img src="2026-11-25-Real2Worlds2Real/run-scene-graph.jpg" alt="度量场景路线在照片上的第一步结果：只画出了墙和窗"></div>
     <figcaption><b>实跑</b> 度量场景路线在同一张照片上只走到这里：SAM 3 用默认的厨房词表找到 25 个实例，但桌子、瓶子、盖子、机器人都没认出来，蓝框只有墙和窗。选词本来是 agent 的活；再往下要带标定的多视角帧。</figcaption>
   </figure>
-  <p class="note">来源：<code>Real2Sim-baselines/Real2Worlds2Real/</code> 的 <code>README_RUN.md</code>、<code>runs/phase2/REPORT.md</code>、<code>_results/Real2Worlds2Real.json</code>，和审计 agent 对代码的阅读（<code>task_tools.py</code>、<code>artifacts.py</code>）。Stage 2–4 没跑，表里"放出"只说明代码在，不说明能跑通。</p>
+
+  <h3>实跑 2：同一张照片 → 整张桌子的场景</h3>
+  <figure class="paper-fig">
+    <div class="mat"><img src="2026-11-25-Real2Worlds2Real/run-scene-photo-vs-isaac.jpg" alt="左：输入照片；右：Isaac Sim 里从同一相机位置渲染的场景"></div>
+    <figcaption><b>实跑</b> 左：输入照片。右：Isaac Sim 5.1 里静置 8 s 后，从拟合出的照片相机位置渲染。14 个物体 + 桌子 + 机器人 + 背景都在；标签、水果形状、机器人的手和线缆、背景明显是近似的。</figcaption>
+  </figure>
+
+  <div class="flow"><pre>
+flowchart TD
+  I["<b>输入</b><br/><span class='ex'>capture.jpg 一张照片</span>"] --> A["<b>task init --scene</b><br/><span class='ex'>14 个物体子任务</span>"]
+  A --> B["<b>每个物体自己的 mask</b><br/><span class='ex'>agent 写 SAM 3 提示</span>"]
+  B --> C["<b>拟合相机 + 尺度</b><br/><span class='ex'>假设桌面 2.0 × 0.9 m</span>"]
+  C --> D["<b>逐个建物体 + 单独验收</b><br/><span class='ex'>14 / 14 通过</span>"]:::win
+  D --> E["<b>组装 + PhysX 静置</b><br/><span class='ex'>8 s @ 480 Hz 通过</span>"]:::win
+  E --> F["<b>对照片</b><br/><span class='ex'>后面的橙子 IoU 0.48</span>"]:::gap
+  F --> G["<b>accept_scene</b><br/><span class='ex'>agent 没调</span>"]:::gap
+  </pre></div>
+  <p class="note">IoU = 模型轮廓和照片里物体轮廓的重叠比例，1 是完全重合。</p>
+
+  <figure class="paper-fig">
+    <div class="mat media-row">
+      <figure><video src="2026-11-25-Real2Worlds2Real/run-scene-settle.mp4" autoplay muted loop playsinline controls></video><figcaption>Isaac PhysX：松手后静置 8 s</figcaption></figure>
+      <figure><img src="2026-11-25-Real2Worlds2Real/run-scene-overview.jpg" alt="场景的俯视总览"><figcaption>总览（Blender 渲染最终位姿）</figcaption></figure>
+    </div>
+  </figure>
+
+  <div class="table-wrap">
+    <table class="grid">
+      <tr><th>关卡</th><th>结果</th><th>数字</th></tr>
+      <tr><td>相机 + 尺度</td><td>有条件</td><td>只用桌面拟合，投回照片差 <span class="ex">12.7 px</span> 平均 / <span class="ex">18.2 px</span> 最大（图宽 3840）；尺度来自<span class="gap">假设</span>的桌面尺寸</td></tr>
+      <tr><td>机器人姿态</td><td>有条件</td><td>自带 Vega CAD，12 个可见点平均差 <span class="ex">4.83 px</span>；静态，没验证能动</td></tr>
+      <tr><td>地面 / 桌子</td><td><span class="win">✓</span></td><td>查出桌腿离地 <span class="ex">14–17 mm</span> 并修掉</td></tr>
+      <tr><td>每个物体单独</td><td><span class="win">✓</span></td><td>14 个都过了自己的 Isaac 检查</td></tr>
+      <tr><td>整场景仿真</td><td><span class="win">✓</span></td><td>8 s @ 480 Hz，9 个"谁放在谁上面"的关系都成立</td></tr>
+      <tr><td>静止</td><td><span class="win">✓</span></td><td>最后 2 s 最大速度 <span class="ex">0.0158 m/s</span>，门槛 0.020</td></tr>
+      <tr><td>穿模</td><td><span class="win">✓</span></td><td>物体之间 <span class="ex">0.012 mm</span>，对桌面 <span class="ex">0.14 mm</span>，水果对盘 <span class="ex">0.19 mm</span>，门槛 2 mm</td></tr>
+      <tr><td>对照片</td><td><span class="gap">✗</span></td><td>水果的摆放和遮挡对不上</td></tr>
+    </table>
+  </div>
+  <ul class="tight">
+    <li>"静止"对数值设置敏感：同一场景只改时间步，120 Hz <span class="ex">0.037 m/s</span> <span class="gap">✗</span>（跑 30 s 也不过）→ 240 Hz <span class="ex">0.0067</span> <span class="win">✓</span> → 480 Hz <span class="ex">0.0158</span> <span class="win">✓</span>。几何、摩擦、门槛都没动。</li>
+  </ul>
+
+  <figure class="paper-fig">
+    <div class="mat"><img src="2026-11-25-Real2Worlds2Real/run-scene-fruit.jpg" alt="水果盘：照片、保留的稳定场景、被拒的修正"></div>
+    <figcaption><b>实跑</b> 没验收的原因。左：照片。中：保留的场景，物理稳定，但后面的橙子 IoU 只有 <span class="ex">0.48</span>。右：修了一次，先把橙子挪到 IoU <span class="ex">0.60</span> 的位置，一仿真它滚走了（IoU <span class="ex">0.24</span>，速度 <span class="ex">0.0244 &gt; 0.020 m/s</span>），所以退回中间那版。agent 没有调摩擦或放宽门槛来硬过。</figcaption>
+  </figure>
+
+  <figure class="paper-fig">
+    <div class="mat"><img src="2026-11-25-Real2Worlds2Real/run-scene-review.jpg" alt="逐个物体的检查表：照片裁图、模型渲染、轮廓重叠"></div>
+    <figcaption><b>实跑</b> 位置和几何怎么查：每个物体一行，照片裁图 · 模型从照片相机渲染 · 两者轮廓叠在一起（绿 = 重合，红 / 蓝 = 只有一边有）。这里是 16 行里的 4 行。</figcaption>
+  </figure>
+  <div class="table-wrap">
+    <table class="grid">
+      <tr><th>物体</th><th>IoU</th><th>怎么来的</th><th>主要靠猜的地方</th></tr>
+      <tr><td>收纳盒</td><td style="white-space:nowrap"><span style="display:inline-block;height:.55em;width:3.76rem;background:var(--accent);border-radius:2px;margin-right:.4em"></span>0.94</td><td>agent 写 Blender：空心梯形盒</td><td>深度、壁厚</td></tr>
+      <tr><td>瓶</td><td style="white-space:nowrap"><span style="display:inline-block;height:.55em;width:3.64rem;background:var(--accent);border-radius:2px;margin-right:.4em"></span>0.91</td><td>复用实跑 1 验收的瓶，按照片缩到 216 mm</td><td>印字省略</td></tr>
+      <tr><td>湿巾筒</td><td style="white-space:nowrap"><span style="display:inline-block;height:.55em;width:3.60rem;background:var(--accent);border-radius:2px;margin-right:.4em"></span>0.90</td><td>Blender：圆柱 + 盖 + 标签色块</td><td>印刷简化</td></tr>
+      <tr><td>蓝杯</td><td style="white-space:nowrap"><span style="display:inline-block;height:.55em;width:3.60rem;background:var(--accent);border-radius:2px;margin-right:.4em"></span>0.90</td><td>Blender：旋转体</td><td>深度、壁厚</td></tr>
+      <tr><td>盖</td><td style="white-space:nowrap"><span style="display:inline-block;height:.55em;width:3.56rem;background:var(--accent);border-radius:2px;margin-right:.4em"></span>0.89</td><td>复用实跑 1 的盖，作为散件单独摆</td><td>没重测能否拧上缩放后的瓶</td></tr>
+      <tr><td>白杯</td><td style="white-space:nowrap"><span style="display:inline-block;height:.55em;width:3.48rem;background:var(--accent);border-radius:2px;margin-right:.4em"></span>0.87</td><td>Blender：旋转体</td><td>深度、壁厚</td></tr>
+      <tr><td>桌子</td><td style="white-space:nowrap"><span style="display:inline-block;height:.55em;width:3.36rem;background:var(--accent);border-radius:2px;margin-right:.4em"></span>0.84</td><td>Blender：桌面 + 外撇桌腿，静态碰撞盒</td><td>桌面 2.0 × 0.9 m</td></tr>
+      <tr><td>前橙</td><td style="white-space:nowrap"><span style="display:inline-block;height:.55em;width:3.28rem;background:var(--accent);border-radius:2px;margin-right:.4em"></span>0.82</td><td>Blender：圆形先验</td><td>看不见的接触面</td></tr>
+      <tr><td>机器人</td><td style="white-space:nowrap"><span style="display:inline-block;height:.55em;width:3.24rem;background:var(--accent);border-radius:2px;margin-right:.4em"></span>0.81</td><td>自带 Vega 1P Sharpa CAD，按可见点摆姿态</td><td>被挡住的关节；手和线缆</td></tr>
+      <tr><td>前苹果</td><td style="white-space:nowrap"><span style="display:inline-block;height:.55em;width:3.20rem;background:var(--accent);border-radius:2px;margin-right:.4em"></span>0.80</td><td>Blender：圆形先验</td><td>真苹果不圆</td></tr>
+      <tr><td>香薰瓶</td><td style="white-space:nowrap"><span style="display:inline-block;height:.55em;width:2.88rem;background:var(--accent);border-radius:2px;margin-right:.4em"></span>0.72</td><td>Blender：玻璃瓶 + 刚性藤条 + 花</td><td>藤条不能弯</td></tr>
+      <tr><td>盘子</td><td style="white-space:nowrap"><span style="display:inline-block;height:.55em;width:2.80rem;background:var(--accent);border-radius:2px;margin-right:.4em"></span>0.70</td><td>Blender：浅盘</td><td>厚度、底面</td></tr>
+      <tr><td>右苹果</td><td style="white-space:nowrap"><span style="display:inline-block;height:.55em;width:2.60rem;background:var(--accent);border-radius:2px;margin-right:.4em"></span>0.65</td><td>Blender：圆形先验</td><td>真苹果不圆</td></tr>
+      <tr><td>后苹果</td><td style="white-space:nowrap"><span style="display:inline-block;height:.55em;width:2.48rem;background:var(--accent);border-radius:2px;margin-right:.4em"></span>0.62</td><td>Blender：圆形先验</td><td>真苹果不圆</td></tr>
+      <tr><td>小工具</td><td style="white-space:nowrap"><span style="display:inline-block;height:.55em;width:2.20rem;background:var(--accent);border-radius:2px;margin-right:.4em"></span>0.55</td><td>Blender：杆 + 深色柄</td><td>是什么都没认清（照片里约 63 px 宽）</td></tr>
+      <tr><td>后橙</td><td style="white-space:nowrap"><span style="display:inline-block;height:.55em;width:1.92rem;background:var(--gap);border-radius:2px;margin-right:.4em"></span>0.48</td><td>Blender：圆形先验</td><td><span class="gap">位置没解决 → 没验收</span></td></tr>
+    </table>
+  </div>
+  <p class="note">背景是可编辑 mesh：屏风、墙、柱子、旁边的桌子、纸箱是推断补的；植物、线缆、地毯纹理、龙门架没建。</p>
+
+  <h3>两轮的成本</h3>
+  <div class="table-wrap">
+    <table class="grid">
+      <tr><th></th><th>实跑 1 · 瓶 + 盖</th><th>实跑 2 · 整场景</th></tr>
+      <tr><td>墙钟时间</td><td><span class="ex">25.5 min</span></td><td><span class="ex">96 min</span></td></tr>
+      <tr><td>GPT-6 输入 token</td><td><span class="ex">7.97M</span>（7.82M 命中缓存）</td><td><span class="ex">30.75M</span>（30.25M 命中缓存）</td></tr>
+      <tr><td>输出 token</td><td><span class="ex">33.7k</span></td><td><span class="ex">167k</span></td></tr>
+      <tr><td>Blender build</td><td>5</td><td>43</td></tr>
+      <tr><td>仿真</td><td>Newton 拧盖 + Isaac 静置</td><td>37 次 Isaac PhysX</td></tr>
+      <tr><td>人工介入</td><td>2 次</td><td>2 次，都和建模无关：搭桥借另一台机器的 codex 登录；10 min 后撞 5 小时额度，换登录接着同一个 workspace 跑</td></tr>
+      <tr><td>结果</td><td><span class="win">accept_result ✓</span></td><td><span class="gap">accept_scene 没调</span></td></tr>
+    </table>
+  </div>
+
+  <h3>一张照片定不了的</h3>
+  <ul class="tight">
+    <li><b>尺度和镜头</b>：真实尺寸、畸变。这轮全靠"桌面 2.0 × 0.9 m"这一个假设。</li>
+    <li><b>看不见的面</b>：物体的深度、底面、壁厚；水果之间和水果对盘怎么靠着。</li>
+    <li><b>物理量</b>：质量、摩擦、玻璃的光学参数；机器人被挡住的关节。</li>
+  </ul>
+
+  <p class="note">来源：<code>Real2Sim-baselines/Real2Worlds2Real/</code> 的 <code>README_RUN.md</code>、<code>runs/phase2/REPORT.md</code>、<code>outputs/scene/REPORT.md</code>、<code>_results/Real2Worlds2Real.json</code>，和审计 agent 对代码的阅读（<code>task_tools.py</code>、<code>artifacts.py</code>）。Stage 2–4 没跑，表里"放出"只说明代码在，不说明能跑通。</p>
 </section>
 
 <section id="limits">
@@ -870,7 +967,7 @@ flowchart TD
   <ul class="tight">
     <li><b>WorldClaw skills</b> 可以照它的分层：Core Principles（区分观测/推断、要证据）+ 每阶段 Task Workflow 的验收标准 + Specialist skills，再加只由 agent 写的 personal skill 层（问题、解法、证据、适用条件）。</li>
     <li><b>real2sim-anything-indoor</b> 的 Blender 建模可以加两类检查：模型边缘投回视频帧的对齐检查，和按物体功能做的仿真测试（螺纹拧到底、抽屉拉开），不过就回头改脚本。</li>
-    <li>代码能跑，值得抄的是验收：每次 attempt 存档、证据和源文件 SHA 绑定、不过不许 <code>accept_result</code>。我们的 video → Blender room 该试它的度量场景路线（<code>pipeline/run_session.sh</code>，要环绕视频 + 标定）。实跑踩到的坑：codex 单条命令超时会杀掉长仿真，默认 SAM 3 词表漏掉大半物体（<a href="#code">Code</a>）。</li>
+    <li>代码能跑，值得抄的是验收：每次 attempt 存档、证据和源文件 SHA 绑定、不过不许 <code>accept_result</code>。我们的 video → Blender room 该试它的度量场景路线（<code>pipeline/run_session.sh</code>，要环绕视频 + 标定）。只有照片时走场景工作流（<code>task init --scene</code>），可抄它的逐物体轮廓 IoU 检查。实跑踩到的坑：codex 单条命令超时会杀掉长仿真，默认 SAM 3 词表漏掉大半物体，盘里的圆水果静置对时间步敏感（<a href="#code">Code</a>）。</li>
   </ul>
 </section>
 
