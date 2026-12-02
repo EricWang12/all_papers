@@ -203,7 +203,8 @@ footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 3rem; font-siz
   "links": {
    "arXiv": "https://arxiv.org/abs/2611.31098",
    "PDF": "https://arxiv.org/pdf/2611.31098v1",
-   "Project page": "https://real2worlds2real.github.io/"
+   "Project page": "https://real2worlds2real.github.io/",
+   "Code": "https://github.com/real2worlds2real/real2worlds2real"
   }
  },
  "sections": [
@@ -213,6 +214,7 @@ footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 3rem; font-siz
   "l2",
   "l3",
   "results",
+  "code",
   "limits",
   "for-you"
  ],
@@ -234,7 +236,7 @@ footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 3rem; font-siz
     <span class="crumb"><a href="../../index.html">Library</a><span class="proj"> / Agent-centric-real-to-sim</span></span>
     <div class="jump">
       <a href="#tldr">TL;DR</a><a href="#problem">Problem</a><a href="#related">Related work</a><a href="#l1">Big picture</a>
-      <a href="#l2">Stages</a><a href="#l3">Details</a><a href="#results">Results</a>
+      <a href="#l2">Stages</a><a href="#l3">Details</a><a href="#results">Results</a><a href="#code">Code</a>
       <a href="#limits">Limits</a><a href="#for-you">For you</a>
     </div>
   </div>
@@ -249,9 +251,9 @@ footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 3rem; font-siz
   <p class="meta">Jinzhong Gu, Jiakai Chen, Xinyi Cao, Yan Shen, Hangke Sui, Shutian Zheng et al. · UC Berkeley, NVIDIA, UIUC, CMU（通讯作者 Ruihai Wu） · arXiv 2026-11-23</p>
   <p class="links">
     <a href="https://arxiv.org/abs/2611.31098">arXiv</a><a href="https://arxiv.org/pdf/2611.31098v1">PDF</a>
-    <a href="https://real2worlds2real.github.io/">Project page</a>
+    <a href="https://real2worlds2real.github.io/">Project page</a><a href="https://github.com/real2worlds2real/real2worlds2real">Code</a>
   </p>
-  <p class="filed">归档到 <b>Agent-centric real-to-sim</b>：coding agent 从 RGB 视频建 digital twin、扩成 digital cousins、标定物理，正是这个文件夹的核心问题；后半段的 agent 自动做 policy 开发也和 <b>Robotic harness</b> 相关。代码未公开（项目页写 "Code soon"，2026-11-25 查过）。</p>
+  <p class="filed">归档到 <b>Agent-centric real-to-sim</b>：coding agent 从 RGB 视频建 digital twin、扩成 digital cousins、标定物理，正是这个文件夹的核心问题；后半段的 agent 自动做 policy 开发也和 <b>Robotic harness</b> 相关。代码 2026-11-27 放出，我们实跑了例子的物体部分，见 <a href="#code">Code</a>。</p>
 </header>
 
 <section id="tldr" class="tldr">
@@ -752,11 +754,108 @@ flowchart TD
   </div>
 </section>
 
+<section id="code">
+  <p class="eyebrow">Code · 实跑（不在论文里）</p>
+  <h2>代码 11-27 放出：拿论文那张桌面照片，GPT-6 agent 25.5 分钟建出能拧上的瓶 + 盖</h2>
+  <p class="note" style="margin-top:.4rem">这一节的数字全部来自我们自己的实跑（Real2Sim code audit，2026-11-29，jungaocv-server1），不是论文的数字。代码：<a href="https://github.com/real2worlds2real/real2worlds2real">real2worlds2real/real2worlds2real</a> @ <code>576cbd5</code>（MIT）。</p>
+
+  <h3>论文的 stage 在代码里在哪</h3>
+  <div class="table-wrap">
+    <table class="grid">
+      <tr><th>论文</th><th>代码</th><th>放出</th><th>我们跑了吗</th></tr>
+      <tr><td>Harness</td><td><code>real2sim/src/real2sim_harness</code>：20 多个工具、40 个 skill、bwrap 沙箱</td><td><span class="win">✓</span></td><td><span class="win">✓</span></td></tr>
+      <tr><td>Stage 1 twin · 物体路线</td><td><code>real2sim-harness task init</code> → agent 写 Blender 脚本 → 仿真检查</td><td><span class="win">✓</span></td><td><span class="win">✓ 瓶 + 盖</span></td></tr>
+      <tr><td>Stage 1 twin · 度量场景路线</td><td><code>pipeline/run_session.sh</code>，关卡 S0–S6</td><td><span class="win">✓</span></td><td><span class="gap">停在 S0 之后</span>：要带标定的环绕视频</td></tr>
+      <tr><td>Stage 2 cousins</td><td>skill <code>generate-functional-cousins</code> / <code>generate-scene-cousins</code></td><td><span class="win">✓</span></td><td>没跑</td></tr>
+      <tr><td>Stage 3 物理标定</td><td>skill <code>calibrate-observed-physics</code></td><td><span class="win">✓</span></td><td>没跑</td></tr>
+      <tr><td>Stage 4 policy</td><td><code>policy_development/</code>：通用 station + reward 库</td><td><span class="gap">部分</span>：缺任务定义、仿真后端、真机 worker</td><td>没跑</td></tr>
+      <tr><td>端到端链 + skill 沉淀</td><td><code>end_to_end/</code>（<code>astra-e2e</code>）；skill <code>real2sim-evolve</code></td><td><span class="win">✓</span></td><td>没跑</td></tr>
+      <tr><td>原始数据</td><td>环绕视频、机器人关节读数、相机标定</td><td><span class="gap">✗</span></td><td>—</td></tr>
+    </table>
+  </div>
+
+  <h3>实跑：一张照片 → 验收通过的瓶 + 盖</h3>
+  <div class="flow"><pre>
+flowchart TD
+  I["<b>输入</b><br/><span class='ex'>capture.jpg 一张照片</span>"] --> A["<b>task init + 查能力</b><br/><span class='ex'>3.2 min</span>"]
+  A --> B["<b>agent 自己停下</b><br/><span class='ex'>PhysX 导出把瓶和盖</span><br/><span class='ex'>融成一个刚体</span>"]:::gap
+  B --> C["<b>人装 Newton runtime</b><br/><span class='ex'>Newton 1.7 / Warp 1.17</span>"]
+  C --> D["<b>5 次 Blender build</b><br/><span class='ex'>bottle_cap.py</span>"]
+  D --> E["<b>Newton 拧盖测试</b><br/><span class='ex'>9.93 mm / 1.74 圈</span>"]:::win
+  E --> F["<b>Isaac PhysX 静置 + RTX</b><br/><span class='ex'>240 步稳定</span>"]
+  F --> G["<b>accept_result</b><br/><span class='ex'>simulation_verified</span>"]:::win
+  </pre></div>
+
+  <figure class="paper-fig">
+    <div class="mat"><img src="2026-11-25-Real2Worlds2Real/run-attempts.jpg" alt="照片里的瓶和盖，以及 build 2 到 5 的渲染"></div>
+    <figcaption><b>实跑</b> 左起：照片里的瓶和盖（agent 自己裁的参考图）→ build 2 → 3 → 4 → 5。</figcaption>
+  </figure>
+  <div class="table-wrap">
+    <table class="grid">
+      <tr><th>Build</th><th>结果</th><th>agent 改了什么</th></tr>
+      <tr><td>1</td><td><span class="gap">✗</span> 脚本引用了本地 helper，harness 只拷入口文件</td><td>脚本改成单文件</td></tr>
+      <tr><td>2</td><td><span class="gap">✗</span> 螺纹咬合段只转了 <span class="ex">0.483 圈</span>，低于自定的 <span class="ex">0.5 圈</span></td><td>改瓶口和盖的螺纹收尾</td></tr>
+      <tr><td>3</td><td><span class="gap">✗</span> Isaac 不支持半透射 shader</td><td>换成 Isaac 支持的全透射介质</td></tr>
+      <tr><td>4</td><td>PhysX 过；<span class="gap">✗</span> RTX 里瓶身太黑</td><td>改透射色</td></tr>
+      <tr><td>5</td><td><span class="win">✓</span> PhysX 稳定 + RTX 外观过 → 验收</td><td>—</td></tr>
+    </table>
+  </div>
+
+  <figure class="paper-fig">
+    <div class="mat media-row">
+      <figure><video src="2026-11-25-Real2Worlds2Real/run-newton-screw.mp4" autoplay muted loop playsinline controls></video><figcaption>Newton：拧盖（181 帧）</figcaption></figure>
+      <figure><img src="2026-11-25-Real2Worlds2Real/run-isaac-side.jpg" alt="Isaac Sim RTX 渲染的瓶和盖"><figcaption>Isaac Sim 5.1 RTX：静置后</figcaption></figure>
+    </div>
+    <figcaption><b>实跑</b> 左：盖子只受一个有上限的力矩（0.008 N·m），轴向不设目标，靠螺纹接触自己往下走。右：同一份源文件导到 PhysX，瓶 + 盖是一个刚体，只查了放稳。</figcaption>
+  </figure>
+
+  <figure class="paper-fig">
+    <div class="mat"><img src="2026-11-25-Real2Worlds2Real/run-thread-evidence.jpg" alt="拧盖测试的三张曲线：下降量、咬合段、到底后保持"></div>
+    <figcaption><b>实跑</b> agent 自己画的验收证据。它在跑之前先写下门槛，再对着量出来的值判过不过：</figcaption>
+  </figure>
+  <div class="table-wrap">
+    <table class="grid">
+      <tr><th>图</th><th>查什么</th><th>事先定的门槛</th><th>量到</th></tr>
+      <tr><td>左</td><td>盖子总共下降多少</td><td>—</td><td><span class="ex">9.93 mm</span>，<span class="ex">1.74 圈</span></td></tr>
+      <tr><td>中</td><td>咬合段每圈下降是否等于导程（假设 6 mm/圈）</td><td>≥ 0.5 圈，偏差 ≤ 0.9 mm</td><td><span class="ex">0.806 圈</span>，偏差 <span class="ex">0.003 mm</span> <span class="win">✓</span></td></tr>
+      <tr><td>右 · 绿</td><td>拧到底后继续加力矩，盖子还动不动</td><td>轴向 ≤ 0.3 mm</td><td><span class="ex">0.0003 mm</span> <span class="win">✓</span></td></tr>
+      <tr><td>右 · 灰</td><td>撤掉力矩，盖子会不会松</td><td>≤ 0.5 mm</td><td><span class="ex">0.003 mm</span> <span class="win">✓</span></td></tr>
+    </table>
+  </div>
+
+  <h3>accept_result 凭什么放行</h3>
+  <ul class="tight">
+    <li>Blender build 报告通过，且资产符合先声明的 contract（必须有 <span class="ex">Bottle</span>、<span class="ex">Cap</span> 两个部件，单位 m）。</li>
+    <li>选定的仿真检查通过，并且<b>证据的源文件 SHA 和存下的 <code>scene.blend</code> 一致</b>：改了模型，旧证据就作废。</li>
+    <li>被拒过的源文件，证据没变就不能再提交。</li>
+  </ul>
+
+  <h3>和论文 / 项目页对不上的地方</h3>
+  <div class="table-wrap">
+    <table class="grid">
+      <tr><th></th><th>论文 / 项目页</th><th>我们的实跑</th></tr>
+      <tr><td>输入</td><td>桌面 RGB 视频</td><td>一张照片 <span class="ex">3840×2160</span>（视频没公开）</td></tr>
+      <tr><td>尺度</td><td>量出盖 <span class="ex">⌀ 50 mm</span>、闭合总高 <span class="ex">190 mm</span></td><td><span class="gap">假设</span>瓶高 <span class="ex">240 mm</span></td></tr>
+      <tr><td>螺纹</td><td><span class="ex">4.5 mm</span> 导程，<span class="ex">0.22 mm</span> 间隙</td><td><span class="gap">假设</span> <span class="ex">6 mm</span> 导程，<span class="ex">0.45 mm</span> 间隙</td></tr>
+      <tr><td>螺纹在哪个仿真器里测</td><td>Fig. 3 这一格标的工具是 PhysX + contacts</td><td><span class="gap">Newton</span>（要另装）；物体路线的 PhysX 导出会把两个部件融成一个刚体。PhysX 螺纹测试只接在度量场景路线里</td></tr>
+      <tr><td>测了哪些动作</td><td>拧开、脱开、重新咬合、拧到底</td><td>拧上、到底、撤力后保持</td></tr>
+      <tr><td>成本</td><td>没报这个物体；切柠檬 <span class="ex">28.1M → 13.9M</span> token（Fig. 5a）</td><td><span class="ex">7.97M</span> 输入 token（<span class="ex">7.82M</span> 命中缓存），<span class="ex">33.7k</span> 输出；25.5 min，其中约 4 min 是人工</td></tr>
+      <tr><td>人工介入</td><td>没提</td><td>2 次：装 Newton；codex 单条命令超时杀掉了最后一次仿真回放，人在外面原样重跑</td></tr>
+    </table>
+  </div>
+
+  <figure class="paper-fig">
+    <div class="mat"><img src="2026-11-25-Real2Worlds2Real/run-scene-graph.jpg" alt="度量场景路线在照片上的第一步结果：只画出了墙和窗"></div>
+    <figcaption><b>实跑</b> 度量场景路线在同一张照片上只走到这里：SAM 3 用默认的厨房词表找到 25 个实例，但桌子、瓶子、盖子、机器人都没认出来，蓝框只有墙和窗。选词本来是 agent 的活；再往下要带标定的多视角帧。</figcaption>
+  </figure>
+  <p class="note">来源：<code>Real2Sim-baselines/Real2Worlds2Real/</code> 的 <code>README_RUN.md</code>、<code>runs/phase2/REPORT.md</code>、<code>_results/Real2Worlds2Real.json</code>，和审计 agent 对代码的阅读（<code>task_tools.py</code>、<code>artifacts.py</code>）。Stage 2–4 没跑，表里"放出"只说明代码在，不说明能跑通。</p>
+</section>
+
 <section id="limits">
   <p class="eyebrow">Limits</p>
   <h2>局限和开放问题</h2>
   <ul class="tight">
-    <li><b>代码没放出</b>：项目页 "Code soon"，GitHub 上只有网站仓库；harness、skill 内容和 prompt 都看不到，无法复现。</li>
+    <li><b>代码 2026-11-27 放出（MIT），但数据没放</b>：环绕视频、机器人关节读数、相机标定都不公开，Stage 4 的任务代码也没有，所以论文的桌面场景和真机表格仍然复现不了（<a href="#code">Code</a>）。</li>
     <li>核心 agent 是 GPT-6 Astra（LLM 声明），换成别的模型效果如何没有实验。</li>
     <li>Table 1(a) 里 Real2Sim 方法<b>都只建 twin、不用 cousins</b>，所以真机对比没测到 cousins 的贡献；cousins 的作用只在仿真里（Fig. 4b）。</li>
     <li>没有报告建一个世界的总 token / 时间 / 失败率；只有切柠檬一个任务的 token 曲线（28.1M → 13.9M），说明成本不低。</li>
@@ -771,7 +870,7 @@ flowchart TD
   <ul class="tight">
     <li><b>WorldClaw skills</b> 可以照它的分层：Core Principles（区分观测/推断、要证据）+ 每阶段 Task Workflow 的验收标准 + Specialist skills，再加只由 agent 写的 personal skill 层（问题、解法、证据、适用条件）。</li>
     <li><b>real2sim-anything-indoor</b> 的 Blender 建模可以加两类检查：模型边缘投回视频帧的对齐检查，和按物体功能做的仿真测试（螺纹拧到底、抽屉拉开），不过就回头改脚本。</li>
-    <li>要比较时可借 Table 2 的四类指标（视觉 / 几何 / 物理稳定性与穿透 / 支撑关系）评我们的室内 twin；但它本身没代码，进不了 Real2Sim-baselines 的实跑对比。</li>
+    <li>代码能跑，值得抄的是验收：每次 attempt 存档、证据和源文件 SHA 绑定、不过不许 <code>accept_result</code>。我们的 video → Blender room 该试它的度量场景路线（<code>pipeline/run_session.sh</code>，要环绕视频 + 标定）。实跑踩到的坑：codex 单条命令超时会杀掉长仿真，默认 SAM 3 词表漏掉大半物体（<a href="#code">Code</a>）。</li>
   </ul>
 </section>
 
