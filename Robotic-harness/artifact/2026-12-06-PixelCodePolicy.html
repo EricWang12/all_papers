@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="claude:viewport-fit-sides" content="cover">
 <title>PixelCodePolicy</title>
-<meta name="description" content="coding agent 读 50 条 demo，离线写出纯代码 visuomotor policy（经典视觉 + 拟合动作 + 任务逻辑），推理零神经网络、CPU &lt;19 ms；真机 84.7% vs π0.5 41.7%。">
+<meta name="description" content="不训神经网络，让 GPT 看 50 段示范，写一个普通 Python 程序直接控制机器人。">
 <meta name="paper:title" content="Pixel Code Policy: Discovering Simple Visuomotor Programs from Demonstrations">
 <meta name="paper:source" content="https://arxiv.org/abs/2611.40331">
 <meta name="paper:venue" content="arXiv 2026">
@@ -193,7 +193,7 @@ footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 3rem; font-siz
  "page": "2026-12-06-PixelCodePolicy",
  "open": "#2026-12-06-PixelCodePolicy after the library artifact's link opens this page directly",
  "project": "Robotic-harness",
- "tldr": "coding agent 读 50 条 demo，离线写出纯代码 visuomotor policy（经典视觉 + 拟合动作 + 任务逻辑），推理零神经网络、CPU <19 ms；真机 84.7% vs π0.5 41.7%。",
+ "tldr": "不训神经网络，让 GPT 看 50 段示范，写一个普通 Python 程序直接控制机器人。",
  "paper": {
   "title": "Pixel Code Policy: Discovering Simple Visuomotor Programs from Demonstrations",
   "venue": "arXiv 2026",
@@ -258,9 +258,11 @@ footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 3rem; font-siz
 <section id="tldr" class="tldr">
   <p class="eyebrow">TL;DR</p>
   <dl>
-    <div><dt>Problem</dt><dd>从几十条 demo 学 visuomotor policy：神经 policy 慢、不透明、记不住被遮挡的东西；code-as-policy 只能调预定义的感知 / 运动 API，做不了精细接触任务。</dd></div>
-    <div><dt>Idea</dt><dd>给 coding agent 50 条 demo + 一份 task-agnostic prompt，离线写出纯 Python policy：经典视觉找特征（Perceive）、按阶段管记忆和进度（Plan）、从 demo 拟合稠密动作（Move），用 held-out demo 做 cross-demo validation 反复改代码。</dd></div>
-    <div><dt>Result</dt><dd>真机 15 个任务平均成功率 84.7% vs π0.5 41.7%（Tab. II）；RoboTwin 2.0 全部 50 任务 78.24% vs co-trained π0.5 70.66%（Tab. III）；推理零神经网络，每次调用 CPU &lt;19 ms。</dd></div>
+    <div><dt>一句话</dt><dd>不训神经网络，让 GPT 看 50 段示范，写一个普通 Python 程序直接控制机器人。</dd></div>
+    <div><dt>流程</dt><dd><code>50 段示范 + 一份通用 prompt</code> → <code>GPT 离线写代码，拿没用来拟合的示范自查（3.8 h）</code> → <code>policy.py：176–1119 行 OpenCV + 拟合，无神经网络</code> → <code>上机：CPU 每次调用 &lt;19 ms</code></dd></div>
+    <div><dt>Problem</dt><dd>大网络 policy（π0.5）慢、看不懂；示范只有几十段时，学不会精细动作（细针插孔）和"记住看不见的东西"（球被杯子盖住后在哪只下面）。Code as Policies 让 LLM 调用现成接口写代码，又做不好精细接触。</dd></div>
+    <div><dt>Idea</dt><dd>程序只测动作要用的几个量，照着示范算出整段动作，要记的东西写成变量。例：按颜色找三个红杯 → optical flow 跟踪 → 记住盖住球的那只 → 等人手离开就掀它。</dd></div>
+    <div><dt>Result</dt><dd>15 个真机任务平均 84.7%，用同样示范微调的 π0.5 是 41.7%（藏球 17/20 vs 2/20，Tab. II）；RoboTwin 2.0 全部 50 个任务 78.24% vs 70.66%（Tab. III）。代价：每个任务要几十段示范，加几小时 GPT 时间。</dd></div>
   </dl>
 </section>
 
