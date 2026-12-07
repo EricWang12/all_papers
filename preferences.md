@@ -7,9 +7,10 @@ papers explained in general rather than about one paper.
 
 ## How I learn
 
-- **Language.** Write pages in Chinese by default, and keep the key concepts in English:
-  method and module names and terms of art (verifier, retargeting, self-evolving tool
-  library). Section names stay English (Problem, Big picture, Stages).
+- **Language.** Write pages in Chinese by default. Method and module names and terms of art
+  stay English, written as they are (verifier, retargeting, optical flow, Code as Policies):
+  I read English, so never a Chinese rendering with the English in parentheses. Section
+  names stay English (Problem, Big picture, Stages).
 - **Visual first.** Anything with a flow becomes a flowchart. A picture beats a paragraph.
 - **Problem first, told on the example.** Open with the problem, explained on the running
   example rather than as a literature survey:
@@ -26,6 +27,10 @@ papers explained in general rather than about one paper.
   experts) and mark the family the paper itself belongs to.
 - **Order.** Problem, then Big picture right after it, then Stages, then Details. The
   running example is introduced inside the problem, not as its own block in between.
+- **TL;DR: what it is, within seconds, in plain words.** Five rows: 一句话 (what it made
+  and how), 流程 (input → how it is made → what comes out → how it runs, with values), then
+  Problem, Idea (the mechanism, walked on the example) and Result (numbers against their
+  baseline, plus the cost). Telegraphic is fine; a row that stacks terms of art is not.
 - **Concise, TL;DR style, but complete.** Bullets and short phrases, no paragraphs.
   Coverage comes from the hierarchy, not from longer text.
 - **Hierarchical.** Level 1 is the big idea, Level 2 is the stages as a flowchart, and
@@ -111,3 +116,7 @@ Each project is one folder in the library. The scope line decides where a paper 
 - 2026-11-22, ComputerUseAgents: the request was a topic, not a paper link, so the run made a topic page in `LLM-Harness`, anchored on the Efficient GUI Agents survey (arXiv 2609.02309) with four more papers and the three vendors' docs. Sync with 3cWG (this account's copy): MLP-vs-Transformer, ZAP and CamVLA came down from it into the repo, 21 pages went up, and 27 older pages do not fit. 3cWG now holds 490 of 511 files (36 pages), so a paper with more than about 20 files will not fit there until room is made.
 - 2026-11-23, sync from the 3cWG account: figures now live in each copy's asset store (paper-explain 0.4.3). 3cWG stores all 974 figures there and holds all 63 pages in 66 files, so the 511-file limit no longer keeps papers out of it. GGxY and WwBL catch up at their own accounts' next run.
 - 2026-11-24, RoboUniverse follow-up questions: dense answers with file names, parameters and section numbers in every bullet did not land, and a walked example did. Answers to questions now use plain words and one example from start to end ("Answering my questions" above); the page got the same walk-throughs (how the mug task was built, the three Harbor containers, the two layers of task code).
+- 2026-12-06, after PixelCodePolicy: its TL;DR (one sentence each for Problem / Idea / Result,
+  five to eight terms of art in each) never said what the paper made, and I could not follow it.
+  TL;DRs are now 一句话 + 流程 + plain Problem / Idea / Result (paper-explain 0.4.5), and
+  English terms stay English instead of sitting in parentheses after a Chinese rendering.
