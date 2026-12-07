@@ -204,7 +204,7 @@ footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 3rem; font-siz
    "arXiv": "https://arxiv.org/abs/2611.40331v1",
    "PDF": "https://arxiv.org/pdf/2611.40331v1",
    "Project page": "https://jianghanxiao.github.io/pixel-code-policy/",
-   "Code": "https://github.com/Jianghanxiao/pixel-code-policy-repo"
+   "Code": "https://github.com/Jianghanxiao/PixelCodePolicy"
   }
  },
  "sections": [
@@ -250,7 +250,7 @@ footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 3rem; font-siz
   <p class="meta">Hanxiao Jiang, Chenhao Hong, Qinxi Yu, Yuwen Gong, Shenlong Wang, Yunzhu Li · Columbia, UIUC · arXiv 2026-11-30</p>
   <p class="links">
     <a href="https://arxiv.org/abs/2611.40331v1">arXiv</a><a href="https://arxiv.org/pdf/2611.40331v1">PDF</a>
-    <a href="https://jianghanxiao.github.io/pixel-code-policy/">Project page</a><a href="https://github.com/Jianghanxiao/pixel-code-policy-repo">Code</a>
+    <a href="https://jianghanxiao.github.io/pixel-code-policy/">Project page</a><a href="https://github.com/Jianghanxiao/PixelCodePolicy">Code</a>
   </p>
   <p class="filed">归档到 <b>Robotic harness</b>：coding agent 读 demo、写出直接上机的纯代码 policy，是 "coding agent 当 robot policy / code-as-policy" 这条线；每个 stage 一个 motion function，也和 Atom-Action 相邻。</p>
 </header>
@@ -314,7 +314,7 @@ flowchart TD
   <p class="eyebrow">怎么读这张图</p>
   <ol class="read">
     <li><b>左上 "50 demonstrations"（+43）：</b>缩略图就是 Reveal Ball 的示范：三只红杯。</li>
-    <li><b>"Task-agnostic prompt" → "Coding agent"：</b>所有任务用同一份 prompt（附录 C），agent 是 GPT-6.1 Sol（§IV-A）。</li>
+    <li><b>"Task-agnostic prompt" → "Coding agent"：</b>所有任务用同一份 prompt（附录 C），agent 是 GPT-6.1 Sol（§IV-A）。prompt 不许它看任务描述（附录 C.2 "information boundary"）：任务是什么，要它自己从 demo 里看出来。</li>
     <li><b>"visuomotor_policy.py · Reveal Ball · 516 lines"：</b>生成的程序。18 行用 HSV 色调找红色（<code>hsv[...,0] &lt; 12</code> 或 <code>&gt; 167</code>）；144 行 <code>calcOpticalFlowPyrLK</code> 光流跟踪；166 行 <code>linear_sum_assignment</code> 匈牙利匹配；448 / 488 行 <code>predict(…, horizon=16)</code> 返回 16 步动作。</li>
     <li><b>左下 "No neural network at inference time."：</b>划掉的 CNN、Transformer、SAM、GraspNet、VLA，推理时一个都不用。</li>
     <li><b>右边 7 列：</b>Precision、Deformable、Dual-arm、Long-horizon、Memory、Human-in-the-loop、Tool use。<b>Memory 列就是例子</b>："Ball" → "Ball hidden"（人换杯）→ 机器人掀杯，"Ball" 又出现。</li>
@@ -385,6 +385,22 @@ flowchart TD
   click S6 href "#stage-6"
   </pre></div>
   <p class="flow-hint">点击 stage 展开 Level 3 细节。2–4 是 agent 写的三部分，按运行时的调用顺序排。程序写好后还能局部修改，见 <a href="#stage-all">Adapt</a>。</p>
+  <p class="eyebrow">程序长这样：Reveal Ball 的真实代码行（Fig. 1 / Fig. 4 逐字摘录）</p>
+  <div class="table-wrap"><pre style="margin:0;font:.8rem/1.55 var(--f-mono)"><code># 找：按颜色找红杯
+red = ((hsv[:, :, 0] &lt; 12) | (hsv[:, :, 0] &gt; 167))
+cup_mask = red &amp; (hsv[:, :, 1] &gt; 150) &amp; …
+# 跟：换杯时编号不乱
+updated, good, _ = cv2.calcOpticalFlowPyrLK( …
+rows, columns = linear_sum_assignment(costs)
+# 记：球被盖住时，离球最近的那只杯子
+self.target_id = nearest
+# 等：人手离开够久才动
+self.features.hands_clear_actions &gt;= int( …
+# 动：杯子位置 × 拟合的系数 → 64 个路点
+active = (vector @ coefficients).reshape(64, 8)
+def predict(self, …, horizon=16):
+    return self.plan[indices].astype(np.float32)</code></pre></div>
+  <p class="note">阈值写死在代码里；<code>coefficients</code> 从 50 条 demo 拟合，存在参数文件里。Stage 2–4 逐段展开。</p>
 </section>
 
 <section id="l3">
@@ -413,6 +429,7 @@ flowchart LR
       </pre></div>
       <div class="on-example">
         <p class="eyebrow ex-label">Running example 在这一步</p>
+        <p><b>50 条全是 Reveal Ball：</b>变的只有杯子的摆放和换杯次数（<span class="ex">1–3 次</span>）。每个任务单独 50 条 demo、单独一个程序，只有 prompt 共用。</p>
         <p>每条 demo 里人换杯的次数和时长都不同 → 按 "球被盖住""人手离开""夹爪碰到杯子" 这些事件对齐 → 再比较：掀杯动作怎么随目标杯的位置变。stage 名取自 Fig. 4 Plan 面板和项目页章节（ball covered / hands clear / reveal）；论文正文没有逐条列出 Reveal Ball 的 stage。</p>
       </div>
     </div>
@@ -434,7 +451,7 @@ flowchart LR
       <div class="flow"><pre>
 flowchart LR
   a["<b>RGB</b><br/><span class='ex'>320×240</span>"] --> b["<b>HSV 红色 mask</b><br/><span class='ex'>+ Shi-Tomasi 角点</span>"]
-  b --> c["<b>LK 光流 + 匈牙利匹配</b><br/><span class='ex'>3 只杯子各有 id</span>"]
+  b --> c["<b>LK optical flow + Hungarian</b><br/><span class='ex'>3 只杯子各有 id</span>"]
       </pre></div>
       <figure class="paper-fig">
         <div class="mat"><img src="2026-12-06-PixelCodePolicy/fig4-s1.jpg" alt="Fig. 4 first row: Reveal Ball perception overlay, program excerpt, generated motion, and which-cup-hides-the-ball plot"></div>
@@ -454,7 +471,17 @@ flowchart LR
       </figure>
       <div class="on-example">
         <p class="eyebrow ex-label">Running example 在这一步</p>
-        <p>每帧：HSV 找红色（色调 <span class="ex">&lt;12 或 &gt;167</span>，饱和度 <span class="ex">&gt;150</span>）→ 三只杯子的 mask → Shi-Tomasi 角点 → LK 光流（<span class="ex">winSize 21×21, maxLevel 2</span>）算每只杯子的位移，取角点位移的中位数 → 预测位置和新检测用匈牙利算法配对 → 三只杯子在交换中各自保持身份。光流参数来自项目页的代码讲解视频（Stage 3 的视频），不在论文里。</p>
+        <p><b>不用任何预训练权重，每帧做四件事</b>（头部相机 320×240）：</p>
+        <div class="table-wrap">
+          <table class="grid">
+            <tr><th></th><th>做什么</th><th>例子里的值</th></tr>
+            <tr><td><b>找</b></td><td>HSV 阈值出红色 → 连通块 → 一块一只杯；两只贴在一起就按宽度拆开。杯子位置取杯身最底下一截的中心（人手常挡住杯口）</td><td><span class="ex">hue &lt;12 或 &gt;167，saturation &gt;150</span>；块 ≥380 px；约 34 px 宽一只</td></tr>
+            <tr><td><b>跟</b></td><td>每只杯子上取 Shi-Tomasi corners，下一帧用 LK optical flow 跟过去，再反向跟回来核对；剩下的点位移取中位数。flow 失败就按之前的速度外推</td><td>每只 ≤36 个点；<span class="ex">21×21</span> 窗口；回来偏差 &gt;1.5 px 的点扔掉</td></tr>
+            <tr><td><b>配</b></td><td>Hungarian matching：推算的 3 个位置 vs 这一帧检测到的杯子，总距离最小 → 换杯时 id 跟着杯子走</td><td>距离 &gt;45 px 一般不配</td></tr>
+            <tr><td><b>记</b></td><td>球消失那一帧，离球最后位置最近的杯子记为 target；被盖的球又露出来，target 作废</td><td><span class="ex">&lt;30 px</span> 且这一帧刚检测到</td></tr>
+          </table>
+        </div>
+        <p class="note">来源：作者放出的代码 <a href="https://github.com/Jianghanxiao/PixelCodePolicy">real_world/reveal_ball/policy</a>；论文只列了方法名。</p>
       </div>
     </div>
   </details>
@@ -486,6 +513,7 @@ flowchart TD
       <div class="on-example">
         <p class="eyebrow ex-label">Running example 在这一步</p>
         <p>球被盖住的那一刻（项目页代码 182–187 行）：还没有目标、记着球的位置、这一帧看不到球 → 算球的最后位置到每只杯子轨迹的距离 → 最近的那只若 <span class="ex">&lt;30 px</span> 且这一帧刚被检测到，就记为 <code>self.target_id</code>，事件记为 <code>ball_cover_association</code>。之后只跟这只杯子；人手在画面里就等（Fig. 4 代码 444 行 <code>hands_clear_actions</code>）；手离开后进入 reveal，掀杯后检查球是否出现在预期位置（<code>ball_revealed</code>，项目页的适配视频里能看到原程序的这段 <code>_verify</code>）。</p>
+        <p><b>动手前要同时满足</b>（代码）：观察 <span class="ex">≥160 步（≈11 s）</span> · 三只杯子 <span class="ex">16 步</span>不动 · 见过人手，且人手离开 <span class="ex">≥32 步（≈2 s）</span> · target 置信度 <span class="ex">≥0.75</span>。掀起后球出现在 target <span class="ex">32 px</span> 内 → 成功；没看到球 → 放下，重新观察再试。</p>
       </div>
     </div>
   </details>
@@ -523,8 +551,42 @@ flowchart LR
       </figure>
       <div class="on-example">
         <p class="eyebrow ex-label">Running example 在这一步</p>
-        <p>Fig. 2 Move 行标的是 "Ridge fit"，Fig. 4 Move 栏标 "50 demos · nearest · run"：程序先用目标杯的位置找最近的 demo（301 行 <code>argmin(distances)</code>），再用 ridge 系数（297 行）算出整段掀杯动作（橙线）。论文没细说这两者怎么组合。</p>
+        <p>Fig. 2 Move 行标 "Ridge fit"，Fig. 4 Move 栏标 "50 demos · nearest · run"。代码里两者这样组合：ridge regression 出路点，最像的 demo 只定时长。</p>
+        <div class="flow"><pre>
+flowchart TD
+  A["<b>选手臂</b><br/><span class='ex'>target 离哪只手臂近</span>"] --> B
+  B["<b>输入 5 个数</b><br/><span class='ex'>杯像素 x,y + 手臂 x,y,z</span>"] --> C
+  C["<b>× ridge 系数表</b><br/><span class='ex'>每臂 × 5 段各一张</span>"] --> D
+  D["<b>64 个路点</b><br/><span class='ex'>每个 8 数：位置·朝向·夹爪</span>"] --> E
+  E["<b>按最像的 demo 定时长</b><br/><span class='ex'>拉长或压短</span>"] --> F
+  F["<b>每次调用给 16 个</b><br/><span class='ex'>只执行第 1 个 · 15 Hz</span>"]:::win
+        </pre></div>
+        <p>5 段：approach → close → lift_relocate → release → retreat，每段开头算一次。夹紧前 target 挪动 <span class="ex">&gt;8 px</span> → 沿原路退回，重新观察。</p>
       </div>
+      <p class="eyebrow">精细任务怎么做到准：Small-pin Insertion（代码）</p>
+      <div class="flow"><pre>
+flowchart TD
+  P1["<b>同一帧量偏移</b><br/><span class='ex'>针相对孔 · 像素</span>"] --> P2
+  P2["<b>挑最像的 demo</b><br/><span class='ex'>同侧手臂 · 偏移最近</span>"] --> P3
+  P3["<b>抓：平移 demo 的抓取</b><br/><span class='ex'>针尖 3D 差 · 合拢前加满</span>"] --> P4
+  P4["<b>搬运 · 插入 · 压到底</b><br/><span class='ex'>原样重放 demo</span>"] --> P5
+  P5["<b>检查</b><br/><span class='ex'>针还在桌上 → 重抓</span>"]:::win
+      </pre></div>
+      <ul class="tight">
+        <li><b>看：</b>只用头部相机 320×240，针在画面里只有 <span class="ex">4–13 × 12–24 px</span>。孔用 template matching 找（相似度 ≥0.937，只在 48×46 px 的小框里）；针 = 比周围暗、发灰的小块，PCA 定朝向。</li>
+        <li><b>抓：</b>用自拟合的相机模型，把"现在的针尖"和"demo 的针尖"back-project 到针所在的平面（z = 6.47 cm），按 3D 差平移 demo 的抓取轨迹，到夹爪合拢前那一刻平移满 → 针在夹爪里的位置和 demo 一样。</li>
+        <li><b>插：</b>抓起后不再按画面修正动作，原样重放 demo 的后半程，连插入时的细小试探和下压一起（§III-B）。前提（推断）：孔的位置和录 demo 时一样，针在夹爪里的位置也一样。</li>
+        <li><b>查：</b>搬运后针还躺在桌上 → 重抓；松手后孔口 17×22 px 小块和"空孔 / 有针"两张模板比，空孔且针还看得见 → 再抓。结果 <span class="ex">19/20</span>，π0.5 5/20。</li>
+      </ul>
+      <p class="eyebrow">要精准的手眼标定吗？不用事先标定</p>
+      <div class="table-wrap">
+        <table class="grid">
+          <tr><th>任务</th><th>像素 → 机械臂坐标从哪来</th></tr>
+          <tr><td><b>Reveal Ball</b></td><td>藏在 ridge 系数表里：50 条 demo 里"杯在画面哪里"和"手臂去了哪里"成对出现，回归直接学会这层对应</td></tr>
+          <tr><td><b>Small-pin Insertion</b></td><td>从 demo 自己拟合一个 3×4 投影矩阵：开局针尖的像素 ↔ 手臂下去抓针时的实测位置</td></tr>
+        </table>
+      </div>
+      <p class="note">程序的输入只有 RGB 和机械臂状态，没有相机内外参。代价（推断，论文没测）：相机不能挪，挪了要用新 demo 重新拟合。</p>
     </div>
   </details>
 
@@ -554,7 +616,21 @@ flowchart TD
       </pre></div>
       <div class="on-example">
         <p class="eyebrow ex-label">Running example 在这一步</p>
-        <p>论文没有报告 Reveal Ball 的验证误差或改了几轮。能对上的是检查的对象：红色阈值要在 50 条 demo 的光照下都分得出杯子；"球消失 → 关联杯子 → 等手离开 → 掀杯" 要还原每条 held-out demo 的结果；掀杯轨迹和 demo 的距离就是 e<sub>i</sub>。</p>
+        <p><b>回放一条 held-out demo：</b>把录像和手臂状态一帧帧喂给程序，程序说出"我会怎么动"，手臂不真动；再和 demo 实际做的比。</p>
+        <div class="flow"><pre>
+flowchart TD
+  R1["<b>球在桌上</b><br/><span class='ex'>阈值找到 3 只杯？</span>"] --> R2
+  R2["<b>球被盖住</b><br/><span class='ex'>记的杯 = demo 掀的杯？</span>"] --> R3
+  R3["<b>换杯 1–3 次</b><br/><span class='ex'>交叉时 id 没对调？</span>"] --> R4
+  R4["<b>人手离开</b><br/><span class='ex'>开始动的时刻对得上？</span>"] --> R5
+  R5["<b>掀杯</b><br/><span class='ex'>误差 e_i 够小？</span>"]:::win
+  R5 -. 不对 .-> X["<b>改代码，再回放</b>"]
+        </pre></div>
+        <ul class="tight">
+          <li>三类检查出自 §III-C；对到 Reveal Ball 每一步是本页的对照，论文没给 Reveal Ball 的验证记录。</li>
+          <li><b>局限：</b>回放时画面里的手臂一直按 demo 在动，程序看不到"自己动错之后"会怎样 → 还要真机 validation trials 三选一（Stage 6）。</li>
+          <li>怎么分 demo：Small-pin Insertion 的配置写明 50 条按编号分 5 份，每次留 10 条检查，最后用全部 50 条重拟合（代码）。</li>
+        </ul>
       </div>
     </div>
   </details>
@@ -704,6 +780,7 @@ flowchart LR
       <div><dt>怎么评测</dt><dd><ul class="tight">
         <li>只有平均值。3.8 h / 1.12 亿 token 指 "生成被选中的程序"；另外两个并行候选的 token 算没算进去，论文没说清。</li>
         <li>没有 π0.5 的推理延迟，所以速度没有直接对比。</li>
+        <li>3.8 h 是每个任务一次性的离线成本，相当于训练时间。论文没拆分时间花在哪；1.12 亿 token ÷ 228 分钟 ≈ <b>每分钟 49 万 token</b> → 推断：大部分是 agent 每一轮重读越来越长的上下文（prompt、代码、回放输出）。</li>
       </ul></dd></div>
     </dl>
   </div>
