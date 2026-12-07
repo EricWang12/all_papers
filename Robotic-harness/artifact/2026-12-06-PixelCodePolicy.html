@@ -262,7 +262,7 @@ footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 3rem; font-siz
     <div><dt>流程</dt><dd><code>50 段示范 + 一份通用 prompt</code> → <code>GPT 离线写代码，拿没用来拟合的示范自查（3.8 h）</code> → <code>policy.py：176–1119 行 OpenCV + 拟合，无神经网络</code> → <code>上机：CPU 每次调用 &lt;19 ms</code></dd></div>
     <div><dt>Problem</dt><dd>大网络 policy（π0.5）慢、看不懂；示范只有几十段时，学不会精细动作（细针插孔）和"记住看不见的东西"（球被杯子盖住后在哪只下面）。Code as Policies 让 LLM 调用现成接口写代码，又做不好精细接触。</dd></div>
     <div><dt>Idea</dt><dd>程序只测动作要用的几个量，照着示范算出整段动作，要记的东西写成变量。例：按颜色找三个红杯 → optical flow 跟踪 → 记住盖住球的那只 → 等人手离开就掀它。</dd></div>
-    <div><dt>Result</dt><dd>15 个真机任务平均 84.7%，用同样示范微调的 π0.5 是 41.7%（藏球 17/20 vs 2/20，Tab. II）；RoboTwin 2.0 全部 50 个任务 78.24% vs 70.66%（Tab. III）。代价：每个任务要几十段示范，加几小时 GPT 时间。</dd></div>
+    <div><dt>Result</dt><dd>15 个真机任务平均 84.7%，用同样示范微调的 π0.5 是 41.7%（藏球 17/20 vs 2/20，Tab. II）；RoboTwin 2.0 全部 50 个任务 78.24% vs co-trained π0.5 70.66%（Tab. III）。代价：每个任务要几十段示范，加几小时 GPT 时间。</dd></div>
   </dl>
 </section>
 
