@@ -271,7 +271,7 @@ footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 3rem; font-siz
   <h2>该看什么、怎么动、记住什么都藏在 demo 里：神经 policy 从 50 条 demo 学不全，预定义 API 又不提供</h2>
   <div class="setup">
     <p class="eyebrow">Running example · 后面每个 stage 都跟着它走</p>
-    <p><b>Reveal Ball</b>（Tab. S1）：桌上 <span class="ex">3 只一样的红色杯子</span> 和一个 <span class="ex">粉色小球</span>；人用一只杯子盖住球，再来回交换杯子。输入 = ALOHA 双臂的 <span class="ex">头部相机 320×240 RGB</span>（这个任务只用头部相机，§A.1）+ 两臂末端位姿与夹爪开合，外加 <span class="ex">50 条示范</span>（每条只有 1–3 次交换，§IV-B）→ 想要：等人手离开后，<b>掀起盖着球的那只杯子</b>。</p>
+    <p><b>Reveal Ball</b>（Tab. S1）：桌上 <span class="ex">3 只一样的红色杯子</span> 和一个 <span class="ex">粉色小球</span>；人用一只杯子盖住球，再来回交换杯子。输入 = ALOHA 双臂的 <span class="ex">头部相机 320×240 RGB</span>（这个任务只用头部相机，§A.1）+ 两臂末端位姿与夹爪开合，外加 <span class="ex">50 条示范</span>（每条只有 1–3 次交换，§IV-B）→ 想要：等人手离开后，<b>掀起盖着球的那只杯子</b>。<br>每条 demo 是机器人自己录的：每一步（15 Hz）存 <span class="ex">相机画面 + 手臂实测状态 + 发给机器人的动作</span>。画面里的人手是藏球、换杯的人，是任务的一部分。</p>
   </div>
   <div class="flow"><pre>
 flowchart TD
@@ -331,6 +331,17 @@ flowchart TD
   P["<b>policy.py</b><br/><span class='ex'>516 行 · 无神经网络</span>"]:::win --> R
   R["<b>ALOHA 真机</b><br/><span class='ex'>每次 &lt;19 ms · 17/20</span>"]
   </pre></div>
+  <p class="eyebrow">没有梯度训练，也不 fine-tune：每份数据干什么</p>
+  <div class="table-wrap">
+    <table class="grid">
+      <tr><th>数据</th><th>用来</th><th>算测试集吗</th></tr>
+      <tr><td>50 条 demo（拟合部分）</td><td>GPT 写代码（每个任务从零写）；最小二乘 / ridge 拟合参数 φ</td><td>不算：训练</td></tr>
+      <tr><td>50 条 demo（留出部分，轮换）</td><td>回放检查、改代码（Small-pin：5 份 × 10 条）</td><td>不算：validation</td></tr>
+      <tr><td>真机 validation trials；RoboTwin 5 个 seed</td><td>3 个候选程序挑 1 个，不合并</td><td>不算：选程序</td></tr>
+      <tr><td>真机每任务 20 次；RoboTwin 100 个官方 seed</td><td>代码冻结后报告成功率</td><td><b>算</b>：新跑的 episode，不是录好的数据</td></tr>
+    </table>
+  </div>
+  <p class="note">Adapt（§III-D）也是改代码，不是训练：给原程序加 1 条新 demo 或一句话，只改受影响的部分。</p>
 </section>
 
 <section id="l2">
@@ -616,7 +627,7 @@ flowchart TD
       </pre></div>
       <div class="on-example">
         <p class="eyebrow ex-label">Running example 在这一步</p>
-        <p><b>回放一条 held-out demo：</b>把录像和手臂状态一帧帧喂给程序，程序说出"我会怎么动"，手臂不真动；再和 demo 实际做的比。</p>
+        <p><b>回放一条 held-out demo（不是 simulation）：</b>把录好的画面和手臂状态一帧帧喂给程序，程序说出"我会怎么动"，再和录下来的动作比。没有物理、没有渲染，画面不会随程序的决定变化。它就是 Eq. 3 在 D<sub>held</sub> 上的 validation loss；在 D<sub>fit</sub> 上用最小二乘拟合 φ 是另一步。</p>
         <div class="flow"><pre>
 flowchart TD
   R1["<b>球在桌上</b><br/><span class='ex'>阈值找到 3 只杯？</span>"] --> R2
@@ -626,6 +637,14 @@ flowchart TD
   R5["<b>掀杯</b><br/><span class='ex'>误差 e_i 够小？</span>"]:::win
   R5 -. 不对 .-> X["<b>改代码，再回放</b>"]
         </pre></div>
+        <div class="table-wrap">
+          <table class="grid">
+            <tr><th>时刻</th><th>喂给程序（录像）</th><th>标准答案（录下的动作）</th><th>比什么</th></tr>
+            <tr><td>人在换杯</td><td>这一帧 + 手臂状态</td><td>手臂不动</td><td>程序是否也不动</td></tr>
+            <tr><td>人手离开，开始伸手</td><td>同上</td><td>手臂朝藏球的杯子出发</td><td>同一时刻、同一只杯子？</td></tr>
+            <tr><td>掀杯</td><td>同上</td><td>掀杯路线上的目标点</td><td>距离 → e<sub>i</sub></td></tr>
+          </table>
+        </div>
         <ul class="tight">
           <li>三类检查出自 §III-C；对到 Reveal Ball 每一步是本页的对照，论文没给 Reveal Ball 的验证记录。</li>
           <li><b>局限：</b>回放时画面里的手臂一直按 demo 在动，程序看不到"自己动错之后"会怎样 → 还要真机 validation trials 三选一（Stage 6）。</li>
@@ -645,6 +664,7 @@ flowchart TD
       <ul class="tight">
         <li><b>How：</b>每个任务并行生成 3 个候选程序，只用录好的 demo，不与机器人或仿真交互（§IV-A）。</li>
         <li><b>How：</b>按 validation trials 选最好的一个，在另外的 test trials 上评测，不再改代码。</li>
+        <li><b>不合并：</b>三个程序各自完整；每个在真机上跑 "a few times"（README 第 4 步），留下成功最多的，另两个丢掉。唯一的"组合"是 Coffee Preparation：5 个程序依次交接（Fig. S2），怎么拼的论文没说。</li>
         <li><b>代价：</b>13 个 ALOHA 任务平均每个被选中的程序 3.8 h、1.12 亿 token；微调 π0.5 平均 7.4 h（单卡 96 GB RTX PRO 6000）。</li>
         <li><b>运行：</b>每次调用输出 16 个动作目标，真机 15 Hz 执行；在 CPU（AMD Ryzen 9 7950X）上 &lt;19 ms，不含底层控制和运动规划。</li>
         <li><b>接口（附录 C.1）：</b><code>reset()</code>、<code>predict(observation, horizon=16)</code>、<code>on_action_issued(action)</code>、<code>get_debug_state()</code>；交付 <code>policy.py</code>、可复现的 <code>fit.py</code>、拟合参数、<code>manifest.json</code>、<code>fit_report.json</code>、<code>README.md</code>。</li>
@@ -737,7 +757,7 @@ flowchart LR
         <li>3 套机器人：ALOHA（13 个任务）、YAM（Toast Preparation、Knot Tying）、xArm（Coffee Preparation）；每任务 50 条 15 Hz demo，头部和腕部相机都给 agent。</li>
         <li>两种方法用同样的 20 个初始摆放。</li>
         <li>π0.5：从 <code>pi05_base</code> 全量微调 10,000 步，batch 32，BF16；用全部相机 + 末端状态，预测 30 步动作块，训练时用 RTC（延迟 0–8 步）。</li>
-        <li>对本文有利的一点：本文从 3 个候选里按 validation trials 挑最好的再测，π0.5 只有一个 checkpoint；validation 跑了几次没写。</li>
+        <li>对本文有利的一点：本文从 3 个候选里按 validation trials 挑最好的再测，π0.5 只有一个 checkpoint；validation 跑了几次没写。π0.5 每个任务具体用哪些数据微调，论文也没明写（推测是同样的 50 条）。</li>
         <li>Knot Tying 不在表里（只出现在 E6）；Coffee Preparation 只评了其中的 Pour Milk &amp; Move Cup。</li>
       </ul></dd></div>
     </dl>
