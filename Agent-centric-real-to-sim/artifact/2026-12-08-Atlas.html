@@ -1,0 +1,950 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Atlas</title>
+<meta name="description" content="一个 14B 模型：给它几张带相机的照片（或一张图、一句话），它一张一张画出任意新视角；照片多就是重建，照片少就是生成。">
+<meta name="paper:title" content="Atlas: Autoregressive View Synthesis from Reconstruction to Generation">
+<meta name="paper:source" content="https://worldlabs.ai/blog/atlas-paper">
+<meta name="paper:venue" content="World Labs technical report 2026">
+<meta name="paper:pdf" content="https://worldlabs.ai/papers/atlas.pdf">
+<meta name="paper:date" content="2026-12-08">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;700&display=swap">
+<style>
+/* tokens:start */
+/* Layout: one ~72ch reading column for text; figures and flowcharts use the full 1040px frame.
+   Amber always means "the running example"; blue is structure; red is a gap; green is a win. */
+:root {
+  --bg: #f4f5f7; --surface: #ffffff; --ink: #161a21; --muted: #586070; --rule: #dbe0e7;
+  --accent: #2346c8; --ex: #a84b07; --ex-bg: #fff1e3; --gap: #b3261e; --win: #13784a;
+  --paper: #ffffff; --fig-dim: 1;  /* authors' figures keep their white page in both themes */
+  --f-display: "Archivo", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --f-body: "Atkinson Hyperlegible", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, "Noto Sans SC", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --surface: #171b22; --ink: #e6e9ef; --muted: #9aa3b3; --rule: #2a303a;
+    --accent: #93b0ff; --ex: #f3a25a; --ex-bg: #2b1d10; --gap: #ff8f84; --win: #5fd3a0;
+    --fig-dim: .9; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --surface: #171b22; --ink: #e6e9ef; --muted: #9aa3b3; --rule: #2a303a;
+  --accent: #93b0ff; --ex: #f3a25a; --ex-bg: #2b1d10; --gap: #ff8f84; --win: #5fd3a0;
+  --fig-dim: .9; color-scheme: dark;
+}
+/* tokens:end */
+
+* { box-sizing: border-box; }
+:root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.7 var(--f-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+img { max-width: 100%; }
+[hidden] { display: none !important; }
+a { color: var(--accent); text-underline-offset: 2px; }
+a:focus-visible, summary:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+
+.frame { max-width: 1040px; margin: 0 auto; }
+p, ul, ol, dl { max-width: 72ch; }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2.5rem, 7vw, 3.75rem); font-weight: 800; font-stretch: 115%; line-height: 1; letter-spacing: -.01em; }
+h2 { font-size: 1.5rem; font-weight: 700; line-height: 1.3; margin-bottom: .9rem; }
+h3 { font-size: 1.1rem; font-weight: 700; }
+.eyebrow { font: 500 .75rem/1.3 var(--f-mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 0 0 .4rem; }
+ul.tight { padding-left: 1.15rem; margin: .5rem 0; }
+ul.tight li + li { margin-top: .3rem; }
+b, strong { font-weight: 700; }
+.muted { color: var(--muted); }
+.ex { font-family: var(--f-mono); font-size: .86em; color: var(--ex); background: var(--ex-bg); padding: 0 .3em; border-radius: 3px; }
+.ex, code { overflow-wrap: anywhere; }  /* long commands and paths must not widen the page on a phone */
+span.gap { color: var(--gap); font-weight: 700; }
+span.win { color: var(--win); font-weight: 700; }
+.table-wrap { overflow-x: auto; }
+
+/* top bar */
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--rule); }
+.bar .frame { display: flex; align-items: center; gap: 1.25rem; padding-block: .6rem; }
+.crumb { font: 500 .8rem var(--f-mono); white-space: nowrap; color: var(--muted); }
+.crumb a { color: var(--ink); text-decoration: none; }
+.jump { display: flex; gap: 1rem; overflow-x: auto; scrollbar-width: none; font-size: .88rem; min-width: 0; }
+.jump a { color: var(--muted); text-decoration: none; white-space: nowrap; }
+.jump a:hover { color: var(--accent); }
+
+/* header */
+.head { padding-block: 2.5rem 1.75rem; display: grid; gap: .6rem; }
+.full-title { font-size: 1.2rem; line-height: 1.4; margin: 0; }
+.meta { color: var(--muted); margin: 0; font-size: .95rem; }
+.links { display: flex; flex-wrap: wrap; gap: .5rem; margin: .25rem 0 0; }
+.links a { font: 500 .82rem var(--f-mono); text-decoration: none; border: 1px solid var(--rule); background: var(--surface); padding: .25rem .6rem; border-radius: 4px; }
+.filed { margin: .35rem 0 0; font-size: .95rem; }
+
+section { padding-block: 2.25rem; border-top: 1px solid var(--rule); scroll-margin-top: 3.5rem; }
+
+/* TL;DR */
+.tldr dl { margin: 0; display: grid; }
+.tldr dl > div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 1rem; align-items: baseline; padding-block: .65rem; border-bottom: 1px dashed var(--rule); }
+.tldr dt { font: 500 .78rem var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tldr dd { margin: 0; font-size: 1.08rem; }
+
+/* problem, told on the running example */
+.setup { background: var(--ex-bg); border: 1px solid color-mix(in srgb, var(--ex) 35%, transparent); border-radius: 8px; padding: .9rem 1.1rem; max-width: none; }
+.setup .eyebrow, .ex-label { color: var(--ex); }
+.setup p { margin: .2rem 0 0; }
+table.grid { width: 100%; border-collapse: collapse; font-size: .93rem; margin: 1rem 0; }
+table.grid th, table.grid td { text-align: left; padding: .5rem .6rem; border-top: 1px solid var(--rule); vertical-align: top; }
+table.grid th { font: 500 .72rem var(--f-mono); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); border-top: 0; }
+#related { margin-top: 1.75rem; scroll-margin-top: 3.5rem; }
+/* fixed columns keep every page's table the same shape; on a phone it scrolls inside .table-wrap */
+table.related { table-layout: fixed; min-width: 720px; }
+table.related tr:first-child th:nth-child(1) { width: 22%; }
+table.related tr:first-child th:nth-child(2), table.related tr:first-child th:nth-child(3) { width: 24%; }
+table.related tr.group th { font: 700 .85rem var(--f-display); letter-spacing: .02em; text-transform: none; color: var(--accent); border-top: 1px solid var(--rule); padding-top: .9rem; }
+.note { font-size: .85rem; color: var(--muted); margin: -.4rem 0 0; }
+.crux { font-size: 1.05rem; margin: 1rem 0 0; }
+
+/* authors' figures */
+.paper-fig { margin: 1.25rem 0; }
+.paper-fig .mat { background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: .6rem; }
+.paper-fig img { display: block; width: auto; max-width: 100%; max-height: 80vh; margin: 0 auto; cursor: zoom-in; filter: brightness(var(--fig-dim)); }
+.paper-fig figcaption { font-size: .88rem; color: var(--muted); margin-top: .5rem; max-width: 80ch; }
+.paper-fig figcaption b { font-family: var(--f-mono); font-weight: 500; color: var(--ink); }
+/* project-page media: videos, and two or three of them side by side to compare */
+.paper-fig video { display: block; width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 4px; background: #000; }
+.media-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .6rem; }
+.media-row figure { margin: 0; }
+.media-row figcaption { font: 500 .8rem var(--f-mono); color: #3a4250; margin-top: .3rem; }
+ol.read { padding-left: 1.4rem; margin: .5rem 0 0; }
+ol.read li + li { margin-top: .3rem; }
+ol.read li::marker { font: 500 .85em var(--f-mono); color: var(--accent); }
+
+/* flowcharts (mermaid source in <pre>, drawn by the script at the end). A drawn chart shrinks to
+   fit the box, down to 70% of its natural width; beyond that its .flow-scroller scrolls sideways
+   and the box shows a right-edge fade plus a hint. */
+.flow { margin: 1.1rem 0; padding: .9rem; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; position: relative; }
+.flow-scroller { overflow-x: auto; }
+.flow svg { display: block; margin: 0 auto; height: auto; }
+/* Mermaid wraps a subgraph title longer than 200px onto a second line that the first node then covers;
+   keep the title on one line, centred, and let it show past its 200px box. */
+.flow .cluster-label foreignObject { overflow: visible; }
+.flow .cluster-label foreignObject > div { white-space: nowrap !important; max-width: none !important; width: max-content !important; position: relative; left: 50%; transform: translateX(-50%); }
+.flow .scroll-hint { display: none; margin: .4rem 0 0; font: 500 .72rem var(--f-mono); letter-spacing: .06em; color: var(--muted); }
+.flow.scrolls .scroll-hint { display: block; }
+.flow.scrolls::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 40px; pointer-events: none; background: linear-gradient(90deg, transparent, var(--surface)); transition: opacity .2s; }
+.flow.scrolls.at-end::after { opacity: 0; }
+.flow pre { margin: 0; font: .78rem/1.5 var(--f-mono); color: var(--muted); white-space: pre-wrap; }
+.flow .node.example rect, .flow .node.example polygon { fill: var(--ex-bg) !important; stroke: var(--ex) !important; stroke-dasharray: 5 3; }
+.flow .node.gap rect, .flow .node.gap polygon { stroke: var(--gap) !important; stroke-width: 2px !important; }
+.flow .node.win rect, .flow .node.win polygon { stroke: var(--win) !important; stroke-width: 2px !important; }
+.flow a { cursor: pointer; }
+.flow-hint { font-size: .85rem; color: var(--muted); margin: -.4rem 0 0; }
+
+/* level 3: one block per stage */
+.l3-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem; }
+button.ghost { font: 500 .8rem var(--f-mono); color: var(--accent); background: none; border: 1px solid var(--rule); border-radius: 4px; padding: .3rem .7rem; cursor: pointer; }
+details.stage { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; scroll-margin-top: 3.5rem; }
+details.stage + details.stage { margin-top: .75rem; }
+details.stage > summary { list-style: none; cursor: pointer; padding: .9rem 1rem; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .2rem .9rem; align-items: baseline; }
+details.stage > summary::-webkit-details-marker { display: none; }
+details.stage > summary::after { content: "+"; font: 500 1.1rem var(--f-mono); color: var(--muted); grid-column: 3; grid-row: 1; }
+details.stage[open] > summary::after { content: "\2212"; }
+.stage-n { font: 500 .78rem var(--f-mono); color: var(--accent); text-transform: uppercase; letter-spacing: .07em; }
+.stage-name { font-family: var(--f-display); font-weight: 700; font-size: 1.08rem; }
+.stage-io { grid-column: 2; font-size: .9rem; color: var(--muted); }
+.stage-body { padding: 0 1rem 1.1rem; border-top: 1px dashed var(--rule); }
+.on-example { background: var(--ex-bg); border-radius: 6px; padding: .75rem 1rem; margin-top: 1rem; }
+.on-example p { margin: .25rem 0 0; }
+details.recap { margin-top: 1.25rem; }
+details.recap > summary { cursor: pointer; font-size: .92rem; color: var(--muted); }
+
+/* results: one block per experiment, the authors' table first */
+.exp { margin-top: 1.75rem; }
+.exp + .exp { padding-top: 1.75rem; border-top: 1px dashed var(--rule); }
+.exp-n { font: 500 .85rem var(--f-mono); color: var(--accent); margin-right: .5rem; }
+.exp-src { font: 400 .8rem var(--f-mono); color: var(--muted); margin-left: .5rem; }
+dl.exp-notes { margin: 0; display: grid; }
+dl.exp-notes > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 1rem; align-items: baseline; padding-block: .55rem; border-bottom: 1px dashed var(--rule); }
+dl.exp-notes dt { font: 500 .8rem var(--f-mono); color: var(--muted); }
+dl.exp-notes dd { margin: 0; }
+dl.exp-notes ul.tight { margin: 0; }
+
+footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 3rem; font-size: .85rem; color: var(--muted); }
+
+.lightbox { position: fixed; inset: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 92%, transparent); display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); cursor: zoom-out; }
+.lightbox img { max-height: 100%; background: var(--paper); padding: .5rem; border-radius: 6px; }
+
+@media (max-width: 560px) {
+  .tldr dl > div, dl.exp-notes > div { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
+  .crumb .proj { display: none; }
+}
+</style>
+<script type="application/json" id="agent-context">{
+ "about": "Hidden from readers: the facts an agent needs to answer questions about this page and to change it. Written by the paper-explain skill's build_index.py.",
+ "page": "2026-12-08-Atlas",
+ "open": "#2026-12-08-Atlas after the library artifact's link opens this page directly",
+ "project": "Agent-centric-real-to-sim",
+ "tldr": "一个 14B 模型：给它几张带相机的照片（或一张图、一句话），它一张一张画出任意新视角；照片多就是重建，照片少就是生成。",
+ "paper": {
+  "title": "Atlas: Autoregressive View Synthesis from Reconstruction to Generation",
+  "venue": "World Labs technical report 2026",
+  "date": "2026-12-08",
+  "source": "https://worldlabs.ai/blog/atlas-paper",
+  "pdf": "https://worldlabs.ai/papers/atlas.pdf",
+  "links": {
+   "PDF": "https://worldlabs.ai/papers/atlas.pdf",
+   "Project page": "https://worldlabs.ai/blog/atlas-paper"
+  }
+ },
+ "sections": [
+  "tldr",
+  "problem",
+  "l1",
+  "l2",
+  "l3",
+  "results",
+  "limits",
+  "for-you"
+ ],
+ "library": {
+  "repo": "https://github.com/EricWang12/all_papers",
+  "page_file": "https://github.com/EricWang12/all_papers/blob/main/Agent-centric-real-to-sim/artifact/2026-12-08-Atlas.html",
+  "figures": "https://github.com/EricWang12/all_papers/tree/main/Agent-centric-real-to-sim/artifact/2026-12-08-Atlas",
+  "profile": "https://github.com/EricWang12/all_papers/blob/main/preferences.md",
+  "pdf_note": "The PDF is not in the repo (too large): fetch paper.pdf."
+ },
+ "answering": "Answer from the paper itself (paper.pdf), not only from this page; name the figure, table or section a number comes from, and say so when the paper does not report something. The reader's profile (library.profile) says how they like answers.",
+ "changing": "To change the page, edit library.page_file in the repo and republish it to this artifact, with the paper-explain skill (https://github.com/EricWang12/zw-claude-skills/tree/main/plugins/paper-explain) when you can. A page changed only in this artifact is copied into the repo by the skill's next run, so it is not lost."
+}</script>
+</head>
+<body>
+
+<nav class="bar" aria-label="Page">
+  <div class="frame">
+    <span class="crumb"><a href="../../index.html">Library</a><span class="proj"> / Agent-centric-real-to-sim</span></span>
+    <div class="jump">
+      <a href="#tldr">TL;DR</a><a href="#problem">Problem</a><a href="#related">Related work</a><a href="#l1">Big picture</a>
+      <a href="#l2">Stages</a><a href="#l3">Details</a><a href="#results">Results</a>
+      <a href="#limits">Limits</a><a href="#for-you">For you</a>
+    </div>
+  </div>
+</nav>
+
+<main class="frame">
+
+<header class="head">
+  <p class="eyebrow">Agent-centric-real-to-sim · 归档于 2026-12-08</p>
+  <h1>Atlas</h1>
+  <p class="full-title">Atlas: Autoregressive View Synthesis from Reconstruction to Generation</p>
+  <p class="meta">Atlas Team: Keunhong Park, Justin Johnson, Ben Mildenhall et al.; Li Fei-Fei · World Labs · Technical report, 2026-12-08</p>
+  <p class="links">
+    <a href="https://worldlabs.ai/papers/atlas.pdf">PDF</a><a href="https://worldlabs.ai/blog/atlas-paper">Project page</a>
+  </p>
+  <p class="filed">归档到 <b>Agent-centric-real-to-sim</b>：一个 world model 从照片、视频或一句话重建 / 生成可漫游的场景，post-train 后还出 depth 和 Gaussian splats，正是 world building 这一栏；对 Sim-robot-learning 的场景生成也有参考价值。</p>
+</header>
+
+<section id="tldr" class="tldr">
+  <p class="eyebrow">TL;DR</p>
+  <dl>
+    <div><dt>一句话</dt><dd>一个 14B 模型：给它几张带相机的照片（或一张图、一句话），它一张一张画出任意新视角；照片多就是重建，照片少就是生成。</dd></div>
+    <div><dt>流程</dt><dd><code>文本 / 图像 / 深度 + 每张的相机和时间</code> → <code>内部图像和视频从零训练，自回归 diffusion，上下文 128 张 720p</code> → <code>逐张生成新视角（蒸馏到 8 步）；Atlas-3D 再出 depth + Gaussian splats</code> → <code>先画关键帧再分段补，一次上千张，约 0.5 s / 张</code></dd></div>
+    <div><dt>Problem</dt><dd>重建方法照片少就补不出没拍到的地方（Truck 两张图：regression 糊成一片，LPIPS .532–.777）；视频 diffusion 改的 NVS 照片一多反而变差；视频生成模型不听相机（text 模型 camera control 最高 43.2）。</dd></div>
+    <div><dt>Idea</dt><dd>重建和生成都是"按给定相机画新视图"，差别只在输入管得多紧。输入当序列前缀，输出一张张接在后面，每张都看前面所有张。例：Truck 4 张照片 + 提到 balloon dog 的提示词 → 靠近照片处照原样画 → 绕到车的另一侧，照片没拍到 → 按文字补一只气球狗。</dd></div>
+    <div><dt>Result</dt><dd>2–128 张输入都最好：DL3DV LPIPS 2 张 .355 vs GenRec .471，128 张 .114 vs Zip-NeRF .147（Tab. E6）；Orbia 生成总分 85.8 vs WorldCrafter-Fast 80.9（Tab. 1）；Atlas-3D 深度 AbsRel 25.5 vs π³X 29.1（Tab. 2）。代价：14B、内部数据从零训练，代码和权重 2027 年初才放；长 rollout 仍会漂移，不能交互。</dd></div>
+  </dl>
+</section>
+
+<section id="problem">
+  <p class="eyebrow">Problem</p>
+  <h2>每类方法只在"输入多少"的一端好用，换一端就坏</h2>
+  <div class="setup">
+    <p class="eyebrow">Running example · 后面每个 stage 都跟着它走</p>
+    <p><b>Truck</b>（Tanks and Temples，路口一辆蓝色旧皮卡）：输入 <span class="ex">2 张 / 4 张 / 128 张带相机照片</span>，有时再给一句提示词（如写到 <span class="ex">balloon dog</span>）→ 想要：任意新相机位置的画面；拍到的地方和照片一致，没拍到的地方合理（按文字）补出来。</p>
+  </div>
+  <div class="flow"><pre>
+flowchart LR
+  IN["<b>Truck</b><br/><span class='ex'>2–128 张带相机照片</span>"] --> A1["<b>SSO</b><br/>3DGS · Zip-NeRF<br/>每个场景单独拟合"]
+  A1 --> AX["2 张：几乎没点可用<br/>没拍到处补不出<br/><span class='ex'>LPIPS .654–.688</span>"]:::gap
+  IN --> B1["<b>Regression</b><br/>LaCT · tttLRM<br/>一次前向出 splat"]
+  B1 --> BX["2 张：证据不够<br/>处糊成一片<br/><span class='ex'>LPIPS .532–.777</span>"]:::gap
+  IN --> C1["<b>Diffusion NVS</b><br/>SEVA · GenRec · RoGe<br/>视频模型一窗去噪"]
+  C1 --> CX["128 张：反而变差<br/><span class='ex'>GenRec .408→.454</span>"]:::gap
+  IN --> D1["<b>视频 world model</b><br/>1 张图 + 相机轨迹"]
+  D1 --> DX["相机几乎不动<br/><span class='ex'>cam ctrl ≤43.2</span>"]:::gap
+  </pre></div>
+  <figure class="paper-fig">
+    <div class="mat"><img src="2026-12-08-Atlas/fig6.jpg" alt="Pine 和 Truck 两个场景，每个只给 2 张输入，Atlas 与 4 个 generative、4 个 regression 方法的新视角，标 PSNR/LPIPS"></div>
+    <figcaption><b>Fig. 6</b>（作者原图）只给 2 张照片的新视角；每格右下 PSNR / LPIPS，粗体最好。</figcaption>
+  </figure>
+  <p class="eyebrow">怎么读这张图（看下面 Truck 一行）</p>
+  <ol class="read">
+    <li><b>Inputs（蓝框）→ Ground truth：</b>只给两张照片，要画的是右边那个视角。</li>
+    <li><b>Regression 四列：</b>ReSplat、LagerNVS、tttLRM、LaCT 的车身和车斗都化开了；LagerNVS 的 PSNR 13.3 不低，LPIPS .532 却差，这就是作者主用 LPIPS 的原因（糊图的 PSNR 可以很高）。</li>
+    <li><b>Generative 四列：</b>GenRec、SEVA、FrameCrafter、RoGe 画得清楚，但细节和输入对不上（RoGe .401 最接近）。</li>
+    <li><b>Atlas (ours)：</b>又清楚又对得上，13.8 / <b>.339</b>，两项都最好。</li>
+  </ol>
+  <p class="note">数字：SSO 一行是 Tanks and Temples（train + truck 两个场景平均，Tab. E9）2 张输入；regression 是 Fig. 6 的 Truck；diffusion 是 T&amp;T 32 → 128 张（RoGe .457 → .497）；视频模型一行不在 Truck 上，取 Orbia（Tab. 1）里 text-conditioned 模型的 camera control 最高分（Atlas 93.3）。"SSO 几乎没点可用"来自 App. E.3：2 张输入时几乎每个场景都只能从随机点开始拟合。Diffusion 2 张时"清楚但和输入矛盾"是 §4.1 的描述。</p>
+  <p class="crux"><b>根本问题：</b>重建和生成被当成两个任务，各自的模型只为"输入很多"或"输入很少"一端设计。<b>这篇的切入点：</b>两者都是 view synthesis，只差输入约束得多紧；用一个能吃任意多张输入、逐张生成的模型覆盖整条光谱。</p>
+  <h3 id="related">Related work</h3>
+  <div class="table-wrap">
+    <table class="grid related">
+      <tr><th>相关工作</th><th>解决什么</th><th>怎么解决</th><th>和本文的区别</th></tr>
+      <tr class="group"><th colspan="4">同一问题 · 别的解法</th></tr>
+      <tr><td><b>只做重建</b><br><span class="muted">SSO：3DGS、Zip-NeRF；feedforward：LaCT、tttLRM、VGGT-Ω、π³</span></td><td>从拍到的视图恢复 3D / 新视角</td><td>每场景优化，或一次前向回归</td><td>没有生成先验，没拍到处补不出 → Atlas 靠大规模生成预训练补，再 post-train 出 depth / splats</td></tr>
+      <tr><td><b>双向 diffusion NVS</b><br><span class="muted">CAT3D、SEVA、GenRec、RoGe、FrameCrafter</span></td><td>少量视图补出新视角</td><td>微调视频 diffusion，固定窗口里所有视图一起去噪</td><td>窗口固定、不能 KV cache，多给视图反而变差 → Atlas 逐张生成，任意多张，能缓存</td></tr>
+      <tr><td><b>自回归 NVS</b>（本文所在）<br><span class="muted">CausNVS、Kaleido；同期 AVM、ViewNeXt</span></td><td>同上，逐张生成带相机视图</td><td>causal 条件 + 缓存上下文；AVM / ViewNeXt 微调现成视频模型</td><td>缺 teacher forcing、文本和深度、从零预训练 → Atlas 补齐，并测到 2–128 张输入、上千帧 rollout</td></tr>
+      <tr class="group"><th colspan="4">相似做法 · 别的问题</th></tr>
+      <tr><td><b>交互式视频 world model</b><br><span class="muted">Genie 3、LingBot-World、WorldMem、Self Forcing</span></td><td>按动作 / 相机实时生成世界</td><td>按时间顺序自回归，加记忆或自 rollout 训练</td><td>只能顺序生成，越长越漂 → Atlas 事先知道全部相机，任意顺序 + 关键帧分段（代价：不交互）</td></tr>
+      <tr><td><b>attention 里的相机编码</b><br><span class="muted">GTA、PRoPE、UCPE、RayRoPE、MeRoPE</span></td><td>给 transformer 相机条件</td><td>在 q / k 上乘相机变换</td><td>按整张图编码只支持 pinhole，或 key 随 query 变、无法缓存 → RICE 按每个 patch 的视线编码，可缓存，支持鱼眼</td></tr>
+    </table>
+  </div>
+  <p class="note">来源：论文 §2、App. D（Extended related work）和 §4 的 baseline 分组；未另行检索。</p>
+</section>
+
+<section id="l1">
+  <p class="eyebrow">Level 1 · Big picture</p>
+  <h2>一个模型，按"给定的东西"续写一串带相机的视图</h2>
+  <figure class="paper-fig">
+    <div class="mat"><img src="2026-12-08-Atlas/fig1.jpg" alt="三栏：64 张图的稠密重建（猛犸骨架）、1 张图的稀疏重建（艺术宫）、一句话的生成（西高地梗）"></div>
+    <figcaption><b>Fig. 1</b>（作者原图）重建和生成是同一条光谱的两端。蓝色是输入，橙色是输出。</figcaption>
+  </figure>
+  <p class="eyebrow">怎么读这张图</p>
+  <ol class="read">
+    <li><b>每栏顶上的公式 p(view<sub>i</sub> | 条件, view<sub>1:i−1</sub>)：</b>第 i 张新视图由"给定的条件"和"已经画好的前 i−1 张"决定。三栏只换了条件。</li>
+    <li><b>(a) 64 images：</b>条件很多，输出几乎被照片定死 → 就是重建。</li>
+    <li><b>(b) one image：</b>只有一张，没拍到的柱廊背面要靠先验补 → 半重建半生成。</li>
+    <li><b>(c) text：</b>只有一句话，什么都要生成。</li>
+    <li><b>左下的相机小图：</b>蓝色是输入相机，橙色是要画的相机；箭头是 rollout 的路线。</li>
+  </ol>
+  <figure class="paper-fig">
+    <div class="mat"><img src="2026-12-08-Atlas/fig10.jpg" alt="Truck 的 4 张输入照片，下面三行三种提示词，三列从高到低 covisibility 的生成结果"></div>
+    <figcaption><b>Fig. 10</b>（作者原图）Running example 本身：同样 4 张 Truck 照片、同一条相机路线，只换提示词。</figcaption>
+  </figure>
+  <p class="eyebrow">怎么读这张图</p>
+  <ol class="read">
+    <li><b>上排 input views：</b>4 张照片集中在车的一侧和车头；右列画的是车的另一侧，照片基本没拍到。</li>
+    <li><b>左列 high covisibility（目标画面大部分被照片拍到）：</b>三种提示词画出的几乎一样 → 这部分是重建。</li>
+    <li><b>中、右列越来越少被拍到：</b>结果开始分叉，按提示词加 red banner、balloon dog、pumpkins → 这部分是生成。</li>
+    <li><b>同一张图里两件事同时发生：</b>车本身和照片一致，新东西放在没人拍过的地方，没有违背输入。</li>
+  </ol>
+  <div class="flow"><pre>
+flowchart LR
+  I["<b>Input 块</b><br/><span class='ex'>文本 + 4 张 Truck</span>"] --> M["<b>Atlas 14B</b><br/><span class='ex'>逐张去噪，看前面所有块</span>"]
+  M --> O["<b>Output 块</b><br/><span class='ex'>车另一侧 + 气球狗</span>"]
+  O -. 画完接回序列 .-> M
+  </pre></div>
+</section>
+
+<section id="l2">
+  <p class="eyebrow">Level 2 · Stages</p>
+  <h2>5 个 stage + 一个贯穿的训练配方</h2>
+  <div class="flow"><pre>
+flowchart TD
+  S1["<b>1 · 拼序列</b><br/><span class='ex'>caption + 4 张图 → token</span>"] --> S2["<b>2 · 标相机 / 时间 / 尺度</b><br/><span class='ex'>RICE · RoPE · 16 anchors</span>"]
+  S2 --> S3["<b>3 · 逐张生成</b><br/><span class='ex'>8 步去噪 → 进 KV cache</span>"]
+  S3 --> S4["<b>4 · Rollout 顺序</b><br/><span class='ex'>先关键帧，再分段补</span>"]
+  S3 -.-> S5["<b>5 · Atlas-3D</b><br/><span class='ex'>+ depth + splats</span>"]
+  T["<b>训练</b><br/><span class='ex'>teacher forcing · 4 phase</span>"]:::win -.-> S3
+  click S1 href "#stage-1"
+  click S2 href "#stage-2"
+  click S3 href "#stage-3"
+  click S4 href "#stage-4"
+  click S5 href "#stage-5"
+  click T href "#stage-all"
+  </pre></div>
+  <p class="flow-hint">点击 stage 展开 Level 3 细节；绿框的训练配方见 <a href="#stage-all">贯穿机制</a>。</p>
+</section>
+
+<section id="l3">
+  <div class="l3-head">
+    <div><p class="eyebrow">Level 3 · Details</p><h2>每个 stage 的细节</h2></div>
+    <button type="button" class="ghost" id="expand-all">全部展开</button>
+  </div>
+
+  <details class="stage" id="stage-1">
+    <summary>
+      <span class="stage-n">Stage 1</span>
+      <span class="stage-name">拼序列：任务 = 块的排法</span>
+      <span class="stage-io">文本 / 图 / 深度 → 一条 token 序列</span>
+    </summary>
+    <div class="stage-body">
+      <ul class="tight">
+        <li><b>Why：</b>重建、生成、深度估计不再各写一个模型；换任务只换"前缀里放什么、后面要什么"。</li>
+        <li><b>How：</b>序列是一串块 b<sub>1</sub>…b<sub>N+M</sub>，前 N 块是输入，后 M 块是输出；每块是文本、一组 scale anchors、一张图或一张深度图。</li>
+        <li>图：冻结的 FLUX.2 VAE 压成 H/16 × W/16 × 128 的 latent，每格一个 token（720×1280 → 3600 个）。</li>
+        <li>文本：冻结的 Qwen3-4B，最多 1024 个 token，永远放在图前面。</li>
+        <li>每块有自己的噪声水平 t：输入 t = 0（干净），要画的从 t = 1（纯噪声）开始。所以任何一张图都既能当输入也能当输出。</li>
+      </ul>
+      <figure class="paper-fig">
+        <div class="mat"><img src="2026-12-08-Atlas/fig2.jpg" alt="四行任务：image to views、text to views、depth to views、views to depth"></div>
+        <figcaption><b>Fig. 2</b>（作者原图）任务由序列怎么拼决定。后两行用的是 post-train 过的 Atlas-3D。</figcaption>
+      </figure>
+      <p class="eyebrow">怎么读这张图</p>
+      <ol class="read">
+        <li><b>蓝框 input b<sub>1:N</sub> / 橙框 output b<sub>N+1:N+M</sub>：</b>左边给什么，右边就续写什么。</li>
+        <li><b>image to views：</b>一张草地巨人图 → 绕着它的三张新视图。</li>
+        <li><b>text to views：</b>"a fruit boat on a canal" → 三张一致的视图。</li>
+        <li><b>depth to views：</b>3 张深度图 + "snowy castle" → 照深度画出的城堡。</li>
+        <li><b>views to depth：</b>2 张照片 → 每个视角的深度图（Stage 5）。</li>
+      </ol>
+      <figure class="paper-fig">
+        <div class="mat"><img src="2026-12-08-Atlas/figA1.jpg" alt="Atlas 的 tokenization、L 层 global/local attention 交替和输出"></div>
+        <figcaption><b>Fig. A1</b>（作者原图）一条 token 序列：(a) 各种块怎么变成 token，(b) L 层，(c) 输出。</figcaption>
+      </figure>
+      <p class="eyebrow">怎么读这张图</p>
+      <ol class="read">
+        <li><b>(a) 每一列一个块：</b>b<sub>1</sub> text 走 Qwen3-4B + MLP；b<sub>2</sub> scale anchors 走 sinusoidal + MLP；b<sub>3</sub>、b<sub>4</sub> view 走 FLUX.2 VAE + Linear。虚线框是冻结的。</li>
+        <li><b>tokens 一行：</b>蓝 = input，橙 = 已画完的 clean 块，斜线 = 正在去噪的 noisy 块 b̃<sub>i</sub>。</li>
+        <li><b>(b) global / local 交替：</b>global 层可以看前面所有块（block-causal），local 层只看自己这一块，省一半全局 attention。</li>
+        <li><b>(b) 方框里：</b>noise level t 进 Modulation；position、time 进 RoPE；camera rays 进 RICE（Stage 2）。</li>
+        <li><b>(c) Output：</b>预测干净的 x̂，再加噪到更低的 t 重来，直到 t = 0（Stage 3）。</li>
+      </ol>
+      <div class="flow"><pre>
+flowchart LR
+  A["<b>caption</b><br/><span class='ex'>Qwen3-4B → ≤1024</span>"] --> Q["<b>一条序列</b><br/><span class='ex'>输入 t=0 · 待画 t=1</span>"]
+  B["<b>4 张 Truck</b><br/><span class='ex'>VAE → 4 × 3600 token</span>"] --> Q
+  C["<b>目标视图</b><br/><span class='ex'>纯噪声 3600 token</span>"] --> Q
+      </pre></div>
+      <div class="on-example">
+        <p class="eyebrow ex-label">Running example 在这一步</p>
+        <p>[提示词（写到 balloon dog）] [scale anchors] [Truck 照片 1–4，各带相机，t = 0] [要画的车另一侧视图，t = 1]。同一模型把最后一块换成深度图，就成了深度估计。</p>
+      </div>
+    </div>
+  </details>
+
+  <details class="stage" id="stage-2">
+    <summary>
+      <span class="stage-n">Stage 2</span>
+      <span class="stage-name">标相机、时间、尺度：RICE + RoPE + scale anchors</span>
+      <span class="stage-io">每个 token → 带上它在空间、时间、尺度里的位置</span>
+    </summary>
+    <div class="stage-body">
+      <ul class="tight">
+        <li><b>Why：</b>要画的另一侧视图必须和照片在几何上对齐。已有相机编码要么依赖任意选的世界坐标（raymap），要么按整张图编码、只支持 pinhole，要么 key 随 query 变、不能缓存。</li>
+        <li><b>How（相机，RICE）：</b>每个 patch 配一个 ray frame（原点在相机中心，z 轴沿穿过 patch 中心的视线）；query 乘 T<sub>i</sub><sup>−1</sup>、key 乘 T<sub>j</sub><sup>⊤</sup>，attention 分数就只看两条视线的相对位姿。</li>
+        <li><b>How（缺相机）：</b>没有相机的图，key 乘一个反射 S = diag(1,1,1,−1)；真实相机对永远凑不出它，所以模型分得清"没相机"和"同一个相机"。训练时 10% 样本丢掉相机，推理时对相机做 classifier-free guidance。</li>
+        <li><b>How（时间和像素位置）：</b>RoPE 编码时间戳（秒）和 patch 相对图中心的行列。全部时间戳设 0 = 静态场景；时间戳不同 = 动态场景。每个 head 128 通道：RoPE 108（时间 28、行 40、列 40），RICE 20。</li>
+        <li><b>How（尺度，scale anchors）：</b>一张图只能确定场景到一个缩放倍数（玩具屋用 3 cm 基线拍，和真房子用 3 m 拍，画面一样）。anchor 是一个 token：某个像素 (u, v) + 它的深度 log z。训练时把相机位置和 anchor 深度一起乘随机 λ（log<sub>2</sub>λ ∈ [−3, 3]），图不变，于是 anchor 成了"相机走多远"的唯一线索。每张图 1–16 个，最远点采样铺开。</li>
+      </ul>
+      <figure class="paper-fig">
+        <div class="mat"><img src="2026-12-08-Atlas/fig5.jpg" alt="左边输入相机、右边目标相机，每个 patch 有一个坐标系，金色公式 s_ij = q_i T_i^-1 T_j k_j^T"></div>
+        <figcaption><b>Fig. 5</b>（作者原图）RICE：每个 patch 一个对齐视线的坐标系 T；patch i、j 的分数只依赖 T<sub>i</sub><sup>−1</sup>T<sub>j</sub>。</figcaption>
+      </figure>
+      <div class="table-wrap">
+        <table class="grid">
+          <tr><th>符号</th><th>白话</th><th>在 Truck 里</th></tr>
+          <tr><td>patch i、j</td><td>图上 16×16 像素的一块，也就是一个 token</td><td>i：要画的另一侧视图里车斗的一块；j：某张照片里拍到同一处车斗的一块</td></tr>
+          <tr><td>T<sub>i</sub></td><td>patch i 的 ray frame：一个 4×4 位姿，原点是相机中心，z 轴指向这块看出去的视线，x 轴由视线和图像"向下"方向叉乘得到</td><td>目标相机看向车斗那一块的视线</td></tr>
+          <tr><td>q<sub>i</sub>、k<sub>j</sub></td><td>attention 的 query、key 向量；RICE 只改其中 20 个通道，每 4 个一组乘矩阵</td><td>车斗那块"在找什么"和照片里那块"能提供什么"</td></tr>
+          <tr><td>T<sub>i</sub><sup>−1</sup>T<sub>j</sub></td><td>站在 patch i 的视线上看，patch j 的视线在哪：相对位姿</td><td>两条视线大约指向车斗上同一个点</td></tr>
+          <tr><td>s<sub>ij</sub></td><td>patch i 对 patch j 的 attention 分数</td><td>高：这块应该去照片里那块取颜色和纹理</td></tr>
+          <tr><td>S</td><td>没相机时乘在 key 上的反射，行列式 −1，真实相对位姿不可能等于它</td><td>Truck 的照片都有相机，用不到；训练时丢相机的 10% 样本用</td></tr>
+        </table>
+      </div>
+      <p class="eyebrow">怎么读 Fig. 5</p>
+      <ol class="read">
+        <li><b>左 input camera：</b>照片上画了几块 patch，每块挂一个红绿蓝小坐标系（x y z，z 就是视线）。</li>
+        <li><b>右 target camera：</b>要画的视图还是噪声格子，但每格也有自己的视线坐标系。</li>
+        <li><b>金色连线：</b>目标的 patch i 看照片的 patch j，分数只看 T<sub>i</sub><sup>−1</sup>T<sub>j</sub>。把整个世界平移或旋转，两条视线的相对关系不变，attention 不变（SE(3) 不变）。</li>
+        <li><b>为什么能缓存：</b>q 只乘自己的 T<sub>i</sub>，k 只乘自己的 T<sub>j</sub>，各管各的；照片的 key 算一次就能被后面所有视图复用。</li>
+      </ol>
+      <figure class="paper-fig">
+        <div class="mat"><img src="2026-12-08-Atlas/figA3.jpg" alt="同一相机位姿下 pinhole、桶形畸变、枕形畸变、120 度鱼眼的视线示意和 Atlas 生成的车库与大堂"></div>
+        <figcaption><b>Fig. A3</b>（作者原图）RICE 支持任意中心投影相机：同一个位姿，换镜头只换"像素 → 视线"的映射。</figcaption>
+      </figure>
+      <ol class="read">
+        <li><b>(a) 第一行：</b>每个 patch 的视线画在单位球上；桶形把角落往里收 12%，枕形往外推 25%，鱼眼 120°。</li>
+        <li><b>(b)(c)：</b>Atlas 在这些镜头下生成的车库和大堂；金框里的点是 (a) 里金色那条视线落的位置。</li>
+        <li><b>意义：</b>训练数据不用 undistort 成 pinhole，手机广角和鱼眼原样用（Kannala–Brandt、Brown–Conrady 模型）。</li>
+      </ol>
+      <figure class="paper-fig">
+        <div class="mat media-row">
+          <figure><img src="2026-12-08-Atlas/web-anchor-input.webp" alt="停车场输入视图"><figcaption>输入（1 张）</figcaption></figure>
+          <figure><img src="2026-12-08-Atlas/web-anchor-q.webp" alt="anchor 深度乘 0.25 时生成的视图"><figcaption>anchors × 0.25</figcaption></figure>
+          <figure><img src="2026-12-08-Atlas/web-anchor-1.webp" alt="anchor 深度不变时生成的视图"><figcaption>anchors × 1</figcaption></figure>
+          <figure><img src="2026-12-08-Atlas/web-anchor-4.webp" alt="anchor 深度乘 4 时生成的视图"><figcaption>anchors × 4</figcaption></figure>
+        </div>
+        <figcaption><b>项目页</b> <a href="https://worldlabs.ai/blog/atlas-paper">Worlds as posed images › Scale anchors</a>：同一张停车场、同一个"前进 0.3 个单位"的相机指令，只改 16 个 anchor 的深度。anchor 越浅，场景越"小"，同样 0.3 就走得越远（× 0.25 已经开进车位区）；× 4 时几乎原地。</figcaption>
+      </figure>
+      <div class="flow"><pre>
+flowchart LR
+  P["<b>patch 视线</b><br/><span class='ex'>→ ray frame Tᵢ</span>"] --> Q["<b>各自变换</b><br/><span class='ex'>q·Tᵢ⁻¹ ， k·Tⱼᵀ</span>"]
+  Q --> R["<b>分数</b><br/><span class='ex'>只看 Tᵢ⁻¹Tⱼ</span>"]:::win
+      </pre></div>
+      <div class="on-example">
+        <p class="eyebrow ex-label">Running example 在这一步</p>
+        <p>4 张 Truck 照片和要画的视图，每个 token 都挂上自己视线的 T、时间戳 0（静态场景）。有 4 张不同位置的照片，视差已经定下尺度，anchors 几乎不起作用（Tab. 7：4 张时 DL3DV LPIPS .147 → .146）；换成只有 1 张照片时，才靠 MoGe-2 估出的深度采 16 个 anchors 定尺度（Orbia 评测就这么做）。</p>
+      </div>
+    </div>
+  </details>
+
+  <details class="stage" id="stage-3">
+    <summary>
+      <span class="stage-n">Stage 3</span>
+      <span class="stage-name">逐张生成：block-causal diffusion + KV cache</span>
+      <span class="stage-io">序列前缀 → 一张新视图，画完接回序列</span>
+    </summary>
+    <div class="stage-body">
+      <ul class="tight">
+        <li><b>Why：</b>双向模型（SEVA、CAT3D）每多一张图就要重算全部；逐张生成可以把画好的图缓存起来，输入和输出数量都不受固定窗口限制。</li>
+        <li><b>How：</b>p(b<sub>N+1:N+M</sub> | b<sub>1:N</sub>) = ∏ p(b<sub>i</sub> | b<sub>1:i−1</sub>)：每张只依赖它前面的块。</li>
+        <li>每张用 rectified flow 去噪：网络直接预测干净的 latent x̂（x-prediction，同 JiT），从 t = 1 积分到 0；蒸馏后 8 步。</li>
+        <li>画完的块以 t = 0 再过一遍网络，把它在 global 层的 K / V 存进 cache；后面的视图直接读，不重算。</li>
+        <li>上下文：训练时最长 460K token = 128 张 720×1280；global / local 层交替，local 层只占 12.6% 的前向 FLOPs。</li>
+      </ul>
+      <figure class="paper-fig">
+        <div class="mat"><img src="2026-12-08-Atlas/fig3-a.jpg" alt="推理时 noisy 块 b4 读 KV cache 里的 b1–b3，画完 append 后 b5 再读 b1–b4"></div>
+        <figcaption><b>Fig. 3 (a)</b>（作者原图，截取）推理：noisy 块读 KV cache 里的干净块，画完就加进 cache。</figcaption>
+      </figure>
+      <ol class="read">
+        <li><b>左：</b>b<sub>1</sub>（蓝，输入）和 b<sub>2</sub>、b<sub>3</sub>（橙，已画完）在 KV cache 里；斜线的 b̃<sub>4</sub> 是正在去噪的，它的每一行 query 都能看到前面三块的全部 key。</li>
+        <li><b>append b<sub>4</sub>：</b>b<sub>4</sub> 画完变干净（虚线框），加进 cache。</li>
+        <li><b>右：</b>下一张 b̃<sub>5</sub> 看到 b<sub>1</sub>–b<sub>4</sub>；所以每张新图都受前面所有图约束，这就是一致性的来源。</li>
+      </ol>
+      <div class="flow"><pre>
+flowchart TD
+  Z["<b>纯噪声 z₁</b><br/><span class='ex'>另一侧视图，t = 1</span>"] --> F["<b>fθ 预测干净 x̂</b><br/><span class='ex'>读 cache：caption + 4 张照片</span>"]
+  F --> R["<b>加噪到更低 t</b><br/><span class='ex'>重复 8 步到 t = 0</span>"]
+  R --> C["<b>再过一遍 t = 0</b><br/><span class='ex'>K / V 存进 cache</span>"]:::win
+  C -. 下一张 .-> F
+      </pre></div>
+      <div class="on-example">
+        <p class="eyebrow ex-label">Running example 在这一步</p>
+        <p>第 1 张要画的另一侧视图看提示词 + 4 张照片；画完进 cache。第 2 张同时看照片和刚画好的第 1 张，于是气球狗在两张里位置一致。</p>
+      </div>
+    </div>
+  </details>
+
+  <details class="stage" id="stage-4">
+    <summary>
+      <span class="stage-n">Stage 4</span>
+      <span class="stage-name">Rollout 顺序：先远后近、先关键帧</span>
+      <span class="stage-io">一组目标相机 → 上千张一致的视图</span>
+    </summary>
+    <div class="stage-body">
+      <ul class="tight">
+        <li><b>Why：</b>按时间顺序一张接一张（视频模型的做法），错误会一路累积；超过 128 张的训练上下文后，sliding window 还会忘掉早期视图。</li>
+        <li><b>How（bit-reversal）：</b>8 张的顺序是 0, 4, 2, 6, 1, 5, 3, 7：先画相距最远的，定下场景内容，后画的都夹在两张已有视图之间，是内插不是外推。</li>
+        <li><b>How（hierarchical）：</b>先画均匀分布的关键帧并缓存（永不丢），再画每两关键帧之间的一段；一段只看输入 + 全部关键帧 + 本段已画的，段与段之间可并行、可单独重画。</li>
+        <li>代价：两种顺序都要事先知道全部相机，不适合实时交互（App. D、A.5）。</li>
+      </ul>
+      <figure class="paper-fig">
+        <div class="mat"><img src="2026-12-08-Atlas/fig4.jpg" alt="同样 A–G 七个视角的三种生成顺序：sequential、bit-reversal、hierarchical"></div>
+        <figcaption><b>Fig. 4</b>（作者原图）同样的视图 A–G，三种画法。A 是输入。</figcaption>
+      </figure>
+      <ol class="read">
+        <li><b>Sequential：</b>A → B → C → … → G，沿着路线走，G 离 A 最远，误差最多。</li>
+        <li><b>Bit-reversal：</b>A, B, F, D, C, G, E：先跳到远处（F），再回来填中间。</li>
+        <li><b>Hierarchical（◆ 是关键帧）：</b>先 A → D → G 三个关键帧，再 segment 1（B, C）和 segment 2（E, F）分别补，两段互不看。</li>
+      </ol>
+      <div class="flow"><pre>
+flowchart LR
+  K["<b>关键帧</b><br/><span class='ex'>16 张，bit-reversal</span>"] --> G["<b>每段补中间</b><br/><span class='ex'>各段并行</span>"]
+  G --> O["<b>上千张</b><br/><span class='ex'>不超 128 张上下文</span>"]:::win
+      </pre></div>
+      <div class="on-example">
+        <p class="eyebrow ex-label">Running example 在这一步</p>
+        <p>Truck 的测试视图（每 8 帧取 1 帧）在一次 rollout 里按 bit-reversal 生成，cache 里放全部输入和测试视图（App. E.3）。绕车一圈、几百上千张时改用 hierarchical：Orbia 评测里 961 帧的长轨迹就是 16 个关键帧 + 分段。</p>
+      </div>
+    </div>
+  </details>
+
+  <details class="stage" id="stage-5">
+    <summary>
+      <span class="stage-n">Stage 5</span>
+      <span class="stage-name">Atlas-3D：把深度当成另一种视图</span>
+      <span class="stage-io">带相机的照片 → 每张的 depth + Gaussian splats</span>
+    </summary>
+    <div class="stage-body">
+      <ul class="tight">
+        <li><b>Why：</b>游戏引擎、仿真器、实时渲染需要显式 3D；高质量 3D 数据少，就用 view synthesis 预训练来迁移。</li>
+        <li><b>How（depth）：</b>14B Atlas post-train：深度图作为新的块类型，log-depth 直接在像素空间（不过 VAE，因为真实深度常有大片无效像素）；一个轻量 dense head 一步回归，多步去噪没有更好（App. G.2.2）。</li>
+        <li><b>How（splats）：</b>把深度反投影成点，Gaussian branch 给每个像素预测颜色、不透明度、尺度、旋转和沿视线的偏移，不做逐场景优化。</li>
+        <li><b>How（view densification）：</b>先用 Atlas 本身给每张输入多生成一张新视图，再从 2N 张一起出 splats，补上输入没覆盖的区域。</li>
+        <li>推理细节：前面视图的低置信度和天空像素换成噪声再放进上下文，避免错误深度往后传。Post-train 用约 80 万条带深度的序列，144 张 GPU 约一周。</li>
+      </ul>
+      <figure class="paper-fig">
+        <div class="mat media-row">
+          <figure><video src="2026-12-08-Atlas/web-3d-ours.mp4" autoplay muted loop playsinline controls></video><figcaption>Atlas-3D 点云</figcaption></figure>
+          <figure><video src="2026-12-08-Atlas/web-3d-pi3x.mp4" autoplay muted loop playsinline controls></video><figcaption>π³X 点云</figcaption></figure>
+        </div>
+        <figcaption><b>项目页</b> <a href="https://worldlabs.ai/blog/atlas-paper">Atlas-3D</a>：NRGBD 的 Tables 场景，所有视图的深度用真实相机融合成点云。看桌腿：深度不一致时会重影、拉出条纹。</figcaption>
+      </figure>
+      <div class="flow"><pre>
+flowchart LR
+  I["<b>带相机照片</b><br/><span class='ex'>N 张，可先 +N 张生成</span>"] --> D["<b>depth head</b><br/><span class='ex'>一步出 log-depth</span>"]
+  D --> G["<b>Gaussian branch</b><br/><span class='ex'>每像素一个 splat</span>"]:::win
+      </pre></div>
+      <div class="on-example">
+        <p class="eyebrow ex-label">Running example 在这一步</p>
+        <p>论文没有单独给 Truck 的深度或 splat 结果。Tanks and Temples 在深度评测里（Tab. 2 T&amp;T 一列）：Atlas-3D AbsRel 42.9，π³X 45.7；在 Truck 上就是把 4 张照片后面接 4 张深度块，同一个模型续写出来。</p>
+      </div>
+    </div>
+  </details>
+
+  <details class="stage" id="stage-all">
+    <summary>
+      <span class="stage-n">贯穿</span>
+      <span class="stage-name">训练配方：teacher forcing + 4 个 phase + 蒸馏</span>
+      <span class="stage-io">图像和带位姿视频 → 14B 模型</span>
+    </summary>
+    <div class="stage-body">
+      <ul class="tight">
+        <li><b>Teacher forcing（双份序列）：</b>每张输出视图在序列里放两份：干净的 b<sub>i</sub> 和加噪的 b̃<sub>i</sub>。b̃<sub>i</sub> 只看前面视图的干净版，和推理时"读 cache 里的干净块"完全一致。代价：一步约等于 2 步 diffusion forcing 的 FLOPs（实测 1.89×），但同 FLOPs 下更好（Tab. 5）。</li>
+        <li><b>Diffusion forcing 的问题：</b>每张独立加噪，并看前面的 noisy 版本，和推理不一致。</li>
+        <li><b>数据：</b>内部图像和视频；内部 SfM 给所有视频（含动态）估位姿，保留原始镜头模型。全部视频都配 caption。</li>
+        <li><b>选帧：</b>不取连续帧：两帧重叠在 0–50% 之间才连边，在这张图上随机找一条路径取帧，再按 5 种顺序之一排列（Fig. B3a）。</li>
+        <li><b>4 个 phase：</b>0 文生图 256²，1 加多视图 ≤64 张，2 升到 512² 并加 anchors，3 升到 ≤128 张、最大 720×1280、混合分辨率。</li>
+        <li><b>蒸馏：</b>self-gradient forcing 蒸成 8 步，guidance（2.5）一起蒸进去；student 在自己的 rollout 上训练，加一个对抗 loss。</li>
+      </ul>
+      <figure class="paper-fig">
+        <div class="mat"><img src="2026-12-08-Atlas/fig3.jpg" alt="Attention masks：推理、diffusion forcing、double-sequence teacher forcing"></div>
+        <figcaption><b>Fig. 3</b>（作者原图）三种 attention mask。行是 query，列是 key；数字是该 noisy 副本的噪声水平。</figcaption>
+      </figure>
+      <ol class="read">
+        <li><b>(b) Diffusion forcing：</b>b̃<sub>3</sub> 那一行能看到 b̃<sub>2</sub>（斜线，0.8 的噪声）：训练时看的是脏的前文。</li>
+        <li><b>(c) Teacher forcing：</b>同一个 b̃<sub>3</sub> 那一行看的是干净的 b<sub>1</sub>、b<sub>2</sub>（实心），斜线只在自己那格：和 (a) 推理一模一样。</li>
+        <li><b>代价在列数上：</b>(c) 多出一整份 b̃<sub>2:4</sub>，序列翻倍（训练最长 920K token）。</li>
+      </ol>
+      <figure class="paper-fig">
+        <div class="mat"><img src="2026-12-08-Atlas/figB3.jpg" alt="五种视图顺序和四个训练 phase"></div>
+        <figcaption><b>Fig. B3</b>（作者原图）(a) 同一场景 8 张视图的 5 种排列；(b) 4 个训练 phase。</figcaption>
+      </figure>
+      <ol class="read">
+        <li><b>(a) 蓝框 chosen first：</b>Interpolation 先给两张随机视图，Keyframes 先给三张互相重叠最少的，其余按重叠度贪心补；Random 完全打乱。这样训练出来的模型才敢按任意顺序 rollout（Stage 4）。</li>
+        <li><b>(b) 条宽不按比例：</b>大部分步数花在 256² 的便宜阶段，最后才上 128 张 720p。</li>
+      </ol>
+      <div class="flow"><pre>
+flowchart LR
+  A["<b>双份序列</b><br/><span class='ex'>clean bᵢ + noisy b̃ᵢ</span>"] --> B["<b>b̃ᵢ 只看 clean b₁..bᵢ₋₁</b><br/><span class='ex'>所有 V 张都算 loss</span>"]
+  B --> C["<b>和推理一致</b><br/><span class='ex'>cache 里都是干净块</span>"]:::win
+      </pre></div>
+    </div>
+  </details>
+
+  <details class="recap">
+    <summary>Recap：例子覆盖了论文的哪些 idea</summary>
+    <div class="table-wrap">
+      <table class="grid">
+        <tr><th>论文里的 idea</th><th>例子里在哪体现</th></tr>
+        <tr><td>重建和生成是同一条光谱</td><td>Problem / Fig. 10：Truck 拍到的部分照原样，没拍到的按提示词生成</td></tr>
+        <tr><td>任务 = 序列怎么拼</td><td>Stage 1：提示词 + 4 张照片作前缀，另一侧视图接在后面；换成深度块就是深度估计</td></tr>
+        <tr><td>RICE、缺相机的反射 S、非 pinhole</td><td>Stage 2：新视图里车斗的 patch 去看照片里同一处，分数只看两条视线的相对位姿</td></tr>
+        <tr><td>时间戳 RoPE（静态 / 动态）</td><td>Stage 2：Truck 全部时间戳为 0；动态场景见 E4</td></tr>
+        <tr><td>Scale anchors</td><td>Stage 2：4 张照片时几乎无用；1 张图时 16 个 anchors 定尺度（停车场例子）</td></tr>
+        <tr><td>Block-causal diffusion + KV cache</td><td>Stage 3：第 2 张新视图读 cache 里的照片和第 1 张新视图，气球狗位置一致</td></tr>
+        <tr><td>Bit-reversal / hierarchical rollout</td><td>Stage 4：Truck 测试视图 bit-reversal；上千帧时关键帧 + 分段</td></tr>
+        <tr><td>Atlas-3D（depth、splats、view densification）</td><td>Stage 5：4 张照片后接深度块；先多生成视图再出 splats</td></tr>
+        <tr><td>Teacher forcing、covisibility 选帧、4 phase、8 步蒸馏</td><td>贯穿机制；效果见 E5、E7</td></tr>
+        <tr><td>规模：数据和算力越多越好</td><td>E7：Fig. 11、Fig. 12</td></tr>
+      </table>
+    </div>
+  </details>
+</section>
+
+<section id="results">
+  <p class="eyebrow">Results</p>
+  <h2>同一个模型，在重建、生成、显式 3D、4D 上都赢专用模型；设计选择各有消融</h2>
+  <p>顺序同论文 §4–5：<a href="#exp-1">E1</a> 2–128 张输入的重建 → <a href="#exp-2">E2</a> 单图生成 → <a href="#exp-3">E3</a> 深度和 splats → <a href="#exp-4">E4</a> 动态场景 → <a href="#exp-5">E5</a> 训练方式和长 rollout → <a href="#exp-6">E6</a> 相机编码和尺度 → <a href="#exp-7">E7</a> 数据和规模。比的都是图像质量（LPIPS、MIND、Orbia 分数）和几何误差；没有速度对比，只有 App. A.5 的每张耗时。</p>
+
+  <div class="exp" id="exp-1">
+    <h3><span class="exp-n">E1</span>输入从 2 张到 128 张，一个模型能不能都最好？<span class="exp-src">§4.1 · Fig. 7 · Tab. E6</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-08-Atlas/fig7.jpg" alt="Mip-NeRF 360 和 DL3DV-140 上 LPIPS 随输入张数变化，SSO 绿、Regression 蓝、Diffusion 橙、Atlas 黑"></div>
+      <figcaption><b>Fig. 7</b>（作者原图）横轴输入张数（对数），纵轴 LPIPS（越低越好）。看黑线是否始终在最下面，再看橙线（diffusion）在右半边是否上翘。</figcaption>
+    </figure>
+    <figure class="paper-fig">
+      <div class="mat media-row">
+        <figure><video src="2026-12-08-Atlas/web-recon-atlas.mp4" autoplay muted loop playsinline controls></video><figcaption>Atlas</figcaption></figure>
+        <figure><video src="2026-12-08-Atlas/web-recon-genrec.mp4" autoplay muted loop playsinline controls></video><figcaption>GenRec</figcaption></figure>
+      </div>
+      <figcaption><b>项目页</b> <a href="https://worldlabs.ai/blog/atlas-paper">Reconstruction</a>：Mip-NeRF 360 Bicycle，8 张输入，测试视图连成视频。对比自行车辐条和长椅靠背的细节。</figcaption>
+    </figure>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>画质全程最好，两端都赢专用方法。</b>DL3DV：2 张 .355 vs GenRec .471，128 张 .114 vs Zip-NeRF .147；Mip-NeRF 360：2 张 .437 vs GenRec .469，128 张 .149 vs Mip-Splatting .162。唯一输的一格：Mip-NeRF 360 用全部视图时 Zip-NeRF .135 &lt; Atlas .143。RoGe、GenRec 在 4–32 张后不再进步并变差。</dd></div>
+      <div><dt>在故事里</dt><dd>核心论点"一个模型覆盖整条光谱"的直接证据：稀疏端赢 diffusion，稠密端追平 SSO。</dd></div>
+      <div><dt>指标</dt><dd>VGG LPIPS（主指标，因为糊图 PSNR 也高，见 Fig. 6）；附 PSNR、SSIM、DISTS、MIND。PSNR 上排序不同：2 张时 regression 领先，稠密时 SSO 的 PSNR / SSIM 领先（App. E.5）。每个方法跑 1 次（seed 0），95% 置信区间按场景算。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight">
+        <li>Mip-NeRF 360（9 场景）、DL3DV-140（140 场景）、T&amp;T（2 场景）；每 8 帧取 1 帧作测试，其余按 covisibility 贪心排出嵌套的 2–128 张输入集。</li>
+        <li>所有方法同样的输入、测试相机和 caption；Atlas 一次 bit-reversal rollout、8 步、无 guidance。</li>
+        <li>15 个 baseline 用官方代码和 checkpoint；作者在各自论文的设定下复现了 published 数字核对 wrapper（Tab. E4，Long-LRM 差 0.3 dB）。</li>
+        <li>可能不利于 baseline 的地方：SSO 只从输入视图三角化初始点（官方默认会用到测试视图），2 张时几乎都从随机点开始；FrameCrafter、GenRec 超出训练时的视图数，作者试了几种选上下文的规则取最好（Tab. E2）。</li>
+      </ul></dd></div>
+    </dl>
+  </div>
+
+  <div class="exp" id="exp-2">
+    <h3><span class="exp-n">E2</span>一张图 + 相机轨迹，生成的世界够不够一致、听不听相机？<span class="exp-src">§4.2 · Tab. 1 · App. F</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-08-Atlas/tab1.jpg" alt="Orbia benchmark 上 text、action、camera 三类模型和 Atlas 的六项分数与总分"></div>
+      <figcaption><b>Table 1</b>（作者原图）先看最后一行和 Overall 列，再看第一列 Cam Ctrl. 在 Text 组有多低。* 是只有 leaderboard 分数、没有视频的模型。</figcaption>
+    </figure>
+    <figure class="paper-fig">
+      <div class="mat media-row">
+        <figure><img src="2026-12-08-Atlas/web-gen-input.webp" alt="Orbia case 0164 的输入图"><figcaption>输入（唯一一张）</figcaption></figure>
+        <figure><video src="2026-12-08-Atlas/web-gen-atlas.mp4" autoplay muted loop playsinline controls></video><figcaption>Atlas</figcaption></figure>
+        <figure><video src="2026-12-08-Atlas/web-gen-solarwm.mp4" autoplay muted loop playsinline controls></video><figcaption>SolarWM-H3</figcaption></figure>
+      </div>
+      <figcaption><b>项目页</b> <a href="https://worldlabs.ai/blog/atlas-paper">Generation</a>：Orbia case 0164，绕物体一圈再回到输入视角。看视频最后一帧是否回到输入那张图：Atlas 回到了墙角和水泥块；SolarWM-H3 转回来时场景已经变了。</figcaption>
+    </figure>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>总分最高，主要赢在听相机和不忘内容。</b>Overall 85.8 vs WorldCrafter-Fast 80.9；Cam Ctrl. 93.3（text 模型最高 43.2）；Content Pers. 90.9、Input Pres. 83.6、Temp. Stab. 91.1 都第一。输在 Vis. Qual.（77.0 vs Cosmos3-Super 79.0）和 3D Cons.（75.3 vs 79.2）。</dd></div>
+      <div><dt>在故事里</dt><dd>光谱的生成端：只有一张图时，Atlas 也能当 world model 用。</dd></div>
+      <div><dt>指标</dt><dd>Orbia 的六项分数和总分（越高越好）。作者提醒：把输入图重复成静态视频，visual quality、content persistence、3D consistency 三项能超过所有模型，所以六项要一起看（App. F）。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight">
+        <li>720 个 case：480 个 357 帧、240 个 961 帧，1280×720、16 fps；轨迹从输入视角出发，去没拍到的地方，再回来。</li>
+        <li>Atlas：一次 hierarchical rollout，16 个关键帧；MoGe-2 估输入图的 metric depth，给尺度和 16 个 anchors。</li>
+        <li>24 个 baseline 用 Orbia 公开的视频，在同一个 evaluator 下重新打分；作者发现旧 evaluator 用错了内参并贡献了修复，重打分后这些 baseline 的 3D 一致性涨 2.0–5.1 分。5 个只有 leaderboard 分数的（Kling3.0、Seedance2.5、HappyOyster、Genie3、Hy-Nomas）没重打，3D 一致性可能被低估。</li>
+      </ul></dd></div>
+    </dl>
+  </div>
+
+  <div class="exp" id="exp-3">
+    <h3><span class="exp-n">E3</span>Post-train 出的 depth 和 splats，能不能赢专门的 3D 重建模型？<span class="exp-src">§4.3 · Tab. 2–3 · Fig. 8</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-08-Atlas/tab2.jpg" alt="7 个多视图深度数据集上的 AbsRel，分有无真值位姿两组"></div>
+      <figcaption><b>Table 2</b>（作者原图）AbsRel × 10<sup>−3</sup>，越低越好。上组不给位姿（Atlas-3D† 用 VGGT-Ω 估的位姿），下组给真值位姿。看 Avg. 列。</figcaption>
+    </figure>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-08-Atlas/tab3.jpg" alt="4、8、16 张输入下 splat 渲染的 LPIPS 和 DISTS"></div>
+      <figcaption><b>Table 3</b>（作者原图）从预测的 splats 渲染测试视图。看橙红两行（Atlas-3D、加 2× densification）和灰色最后一行（Atlas 直接画视图，不经 splats）。</figcaption>
+    </figure>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-08-Atlas/fig8.jpg" alt="5B Atlas-3D 在三种预训练下的深度误差曲线和表"></div>
+      <figcaption><b>Fig. 8</b>（作者原图）同样 80k 步深度训练，起点不同：从零 / 文生图 / 文生图 + view synthesis。</figcaption>
+    </figure>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>深度误差和 splat 画质都最好，而且好在 view synthesis 预训练。</b>深度：给位姿时 Avg. 25.5 vs π³X 29.1，7 个数据集全赢；不给位姿时 Atlas-3D† 33.8 vs π³ 35.7、VGGT-Ω 38.2（π⁴ 34.3，差距在噪声内，App. G.2.1）。Splats：平均 LPIPS .293，densification 后 .284，vs InfiniSplat v2 .321。预训练消融：AbsRel .0630（T2I + NVS）vs .0877（T2I）vs .136（从零）。</dd></div>
+      <div><dt>在故事里</dt><dd>"views are all you need"的另一半：显式 3D 可以从视图模型里取出来，而且 view synthesis 本身就是好的 3D 预训练。灰行（.188）也说明：经过 splats 会丢画质，直接画视图更好。</dd></div>
+      <div><dt>指标</dt><dd>深度：AbsRel（每个场景先用一个 median scale 对齐，只算有效真值像素），附 δ<sub>1</sub>、AUC。Splats：测试视图上的 LPIPS、DISTS，512×512，去掉天空，部分数据集只算被输入看到的像素。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight">
+        <li>深度：DTU、ETH3D、KITTI、NRGBD、7-Scenes、T&amp;T、ScanNet；同样的 512×512 帧，ETH3D 全部 14–76 张，其他每场景最多 48 张。</li>
+        <li>Splats：6 个数据集共 744 个例子，4 / 8 / 16 张输入 + 4 张留出视图，都给真值位姿和内参；5 个 feedforward splat 方法。</li>
+        <li>Fig. 8 是 5B 短跑，深度训练 FLOPs 对齐，两个预训练 checkpoint 的 FLOPs 也对齐；作者说这些跑还远没收敛。</li>
+      </ul></dd></div>
+    </dl>
+  </div>
+
+  <div class="exp" id="exp-4">
+    <h3><span class="exp-n">E4</span>动态场景：换相机、换时间、两者一起换，能不能画对？<span class="exp-src">§4.4 · Tab. 4 · App. J</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-08-Atlas/tab4.jpg" alt="四个动态场景 benchmark 上 4D 重建、warp、direct 三类方法和 Atlas"></div>
+      <figcaption><b>Table 4</b>（作者原图）左两列重建（LPIPS），右两列生成（MIND），都越低越好。列从左到右，输入能看到的比例越来越低。</figcaption>
+    </figure>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>重建端和生成端都第一。</b>Cam×Time LPIPS .189 vs MoVieS .256；NVDynScene .236 vs Shape of Motion .406；DyCheck MIND 16.2 vs Vista4D 25.4；AnyViewBench 36.4 vs Vista4D 36.8（几乎打平）。AnyViewBench 的 in-distribution 划分上 AnyView 自己领先（PSNR 17.8 vs 14.3，App. J.5）。</dd></div>
+      <div><dt>在故事里</dt><dd>同一条光谱推广到时间维：只改时间戳就能控制时间（Stage 2）。</dd></div>
+      <div><dt>指标</dt><dd>高 covisibility（Cam×Time 92.8%、NVDynScene 90.7%）比 LPIPS（VGG，不是很多论文用的 AlexNet）；低 covisibility（DyCheck 69.9%、AnyViewBench 28.2%）大部分要生成，比 MIND（生成图和真值图的特征分布距离）。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight">
+        <li>每个方法拿到同样的输入帧、相机、时间和目标相机 / 时间，按它发布的输入格式喂；没有时间输入的方法用最近时刻的帧代替。</li>
+        <li>三类 baseline：4D 重建（预测或逐视频优化 4D 场景，* 号是逐视频优化）、warp（几何投影后交给视频模型）、direct（不做显式几何）。</li>
+      </ul></dd></div>
+    </dl>
+  </div>
+
+  <div class="exp" id="exp-5">
+    <h3><span class="exp-n">E5</span>为什么用 teacher forcing？为什么先画关键帧？<span class="exp-src">§5 · Tab. 5 · Fig. 9</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-08-Atlas/tab5.jpg" alt="四种自回归训练方法的 LPIPS 和 MIND"></div>
+      <figcaption><b>Table 5</b>（作者原图）FLOPs 对齐的 5B 模型，Mip-NeRF 360 + DL3DV，2–16 张输入平均。第一行 Bidirectional 是不能 KV cache 的上限。</figcaption>
+    </figure>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-08-Atlas/fig9.jpg" alt="DL3DV 上输出视图数到 2048 时 sequential 和 hierarchical 的 LPIPS，以及 Zip-NeRF 大场景的 MIND"></div>
+      <figcaption><b>Fig. 9</b>（作者原图）(a) 8 张输入，输出从 ≤64 张加到 2048 张；灰底是训练上下文以内。(b) 4 个 Zip-NeRF 大场景，32 张输入，输出 958–1842 张。</figcaption>
+    </figure>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>Teacher forcing 比 diffusion forcing 好；hierarchical rollout 超出训练上下文也不退化。</b>LPIPS .311 vs .319、MIND 5.84 vs 6.83；先双向预训练再 TF 稍好（.298）但多一个阶段，所以不用。2048 张时 hierarchical .219，sequential 涨到 .839（SEVA .402）；Zip-NeRF 四个场景 MIND 3.6–7.7 vs sequential 6.6–15.9、SEVA 20.6–31.1。</dd></div>
+      <div><dt>在故事里</dt><dd>支撑 Stage 3 和 Stage 4 的两个设计；也说明自回归牺牲了一点绝对画质（双向 .280）换来缓存和任意长度。</dd></div>
+      <div><dt>指标</dt><dd>LPIPS（成对）和 MIND（分布）。Tab. 5 每种配方训练相当于 130K 步 phase 1 数据，用更大的 batch 补齐便宜配方的 FLOPs。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight">
+        <li>Fig. 9a：20 个 DL3DV-140 场景，把轨迹加密到 128–2048 张。</li>
+        <li>App. A.5 补充：1024 张的轨道上，全上下文的旋转误差到 69.2°（完全跟丢相机），sliding window 画质掉到 Q-SiT .771，hierarchical 保持 .970，且每张最便宜（.580 s）。</li>
+      </ul></dd></div>
+    </dl>
+  </div>
+
+  <div class="exp" id="exp-6">
+    <h3><span class="exp-n">E6</span>RICE 和 scale anchors 真的有用吗？<span class="exp-src">§5 · Tab. 6–7</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-08-Atlas/tab6.jpg" alt="11 种相机编码和 RICE 的位姿误差与 LPIPS"></div>
+      <figcaption><b>Table 6</b>（作者原图）FLOPs 对齐的 5B 模型，4 张输入画 28 张。位姿误差是 VGGT-Ω 从生成图里估出的位姿和要求位姿的差。FA4 列：能否用现成的快速 attention kernel。</figcaption>
+    </figure>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-08-Atlas/tab7.jpg" alt="1 张和 4 张输入下有无 scale anchors 的平移、尺度误差和 LPIPS"></div>
+      <figcaption><b>Table 7</b>（作者原图）每个测试场景随机缩放 0.25×–4×，看模型能否按要求的尺度移动相机。</figcaption>
+    </figure>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>RICE 相机跟得最准、画质最好；anchors 解决单图尺度。</b>RICE 旋转误差 6.29° / 平移 .0125 / LPIPS .391，次好分别是 PRoPE 9.09°、MeRoPE .0159 / .406；去掉相机 guidance 旋转误差回到 9.71°。MeRoPE 不能用 FA4，朴素实现训练慢 11×。1 张输入时 anchors 把 DL3DV 平移误差 1.00 → .247、尺度误差 .788 → .0682（≥4×），Mip-NeRF 360 约 2.6×；4 张时几乎不变。</dd></div>
+      <div><dt>在故事里</dt><dd>Stage 2 的两个机制各自的证据。非 pinhole 相机（桶形、鱼眼）上 RICE 也全胜（Tab. H2）。</dd></div>
+      <div><dt>指标</dt><dd>旋转（度）、相对平移误差、LPIPS；尺度误差 = |log<sub>2</sub> ŝ|，ŝ 是生成场景的平均相机距离和要求的比值，1 表示大了或小了一倍。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight">
+        <li>Tab. 6：256×256 pinhole，RE10K、DL3DV、Mip-NeRF 360 平均；所有编码同 FLOPs、同数据。</li>
+        <li>14B 最终模型没有用 v-transform（它在 5B 上略好但更复杂）。</li>
+      </ul></dd></div>
+    </dl>
+  </div>
+
+  <div class="exp" id="exp-7">
+    <h3><span class="exp-n">E7</span>数据怎么切、规模多大，影响多少？<span class="exp-src">§5 · Fig. 11–12 · App. K</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-08-Atlas/fig11.jpg" alt="初始化和训练数据的消融，以及选帧策略逐项加上后的 LPIPS"></div>
+      <figcaption><b>Fig. 11</b>（作者原图）5B 模型，Mip-NeRF 360 + DL3DV 2–16 张平均。(a) 初始化和数据；(b) 选帧策略一项项加上去。</figcaption>
+    </figure>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-08-Atlas/fig12.jpg" alt="14B 预训练中间 checkpoint 的 LPIPS 随预训练 token 比例下降，虚线是最好的 baseline"></div>
+      <figcaption><b>Fig. 12</b>（作者原图）14B 训练过程中的 checkpoint（各微调 2K 步对齐分辨率）。虚线是最好的 baseline。</figcaption>
+    </figure>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>怎么从视频里取帧，比加数据还重要；算力还没饱和。</b>同样数据，选帧策略把 LPIPS 从 .551 降到 .330（加位姿 .373 → 随机裁剪 .369 → covisibility 选帧 .352 → 打乱顺序 .330）。加入 web-scale 视频 .314，只用 DL3DV + RE10K 会饱和（.335）。14B 预训练到 10% 就超过已有方法，此后 log-linear 继续降；Orbia 总分 2.5% 时 67.2 → 75% 时 83.7（App. K）。</dd></div>
+      <div><dt>在故事里</dt><dd>说明"视图即表示"能吃下大量普通视频，并且越大越好，这是选择 view synthesis 而不是显式 3D 的理由之一。</dd></div>
+      <div><dt>指标</dt><dd>LPIPS，95% Cousineau–Morey 区间。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight">
+        <li>每个中间 checkpoint 用同一份 phase-3 数据、同样顺序微调 2,000 步再评，消除分辨率差异。</li>
+        <li>数据是内部的，无法复现这组曲线。</li>
+      </ul></dd></div>
+    </dl>
+  </div>
+</section>
+
+<section id="limits">
+  <p class="eyebrow">Limits</p>
+  <h2>局限和开放问题</h2>
+  <ul class="tight">
+    <li><b>不能交互：</b>bit-reversal 和 hierarchical 都要事先知道全部相机；实时按动作生成只能退回 sliding window，而那正是会漂移的方式（论文自己说长 rollout 漂移只是减轻，没有消除）。</li>
+    <li><b>相机是输入，不预测：</b>不像 VGGT-Ω，拿到无位姿的照片得先另找方法估位姿（Atlas-3D† 用的就是 VGGT-Ω）。</li>
+    <li><b>高帧率视频会闪：</b>作者猜是用了 image VAE 而不是 video VAE。</li>
+    <li><b>只有外观和几何：</b>出来的是视图、深度、splats，没有物体分割、物理属性或关节；Atlas-3D 的 splats 画质还不如直接画视图（Tab. 3 灰行 .188 vs .284）。</li>
+    <li><b>难复现：</b>训练数据和 SfM 都是内部的，B200 级别算力；代码和权重计划 2027 年初发布。Depth-to-views 的 benchmark 场景由 Atlas 自己生成，作者也承认可能偏向它（App. G.2.4）。</li>
+  </ul>
+</section>
+
+<section id="for-you">
+  <p class="eyebrow">For Agent-centric real-to-sim</p>
+  <h2>对我们有什么用</h2>
+  <ul class="tight">
+    <li><b>补没拍到的区域：</b>real2sim-anything-indoor 的室内视频通常只扫到房间一部分。Atlas 的 view densification（先补视图，再出 splats）给了一个可测的做法：Tab. 3 里 densification 把 splat LPIPS .293 → .284，4 张输入再加最多 60 张生成视图（共 64 张）时 LPIPS 降 9.5%（Fig. G6）。但它不给物体和物理，进 Blender / Genesis 仍要我们自己的分割和资产步骤。</li>
+    <li><b>尺度和镜头：</b>Atlas 单图时用 MoGe-2 的 metric depth 采 16 个 anchors 定尺度，训练时不 undistort、保留原始镜头。我们的视频 → 房间流程如果先 undistort 成 pinhole，值得检查边缘信息损失；尺度上可以对照它的 Tab. 7 指标（|log<sub>2</sub> ŝ|）。</li>
+    <li><b>评测切法：</b>按 covisibility（目标画面被输入看到的比例）分档报结果，比一个平均值更能说明"是重建对了还是生成得合理"。WorldClaw 和 real2sim 的输出也可以按这个分档评；高档用 LPIPS，低档用 MIND 这类分布指标。</li>
+  </ul>
+</section>
+
+</main>
+
+<footer><div class="frame">来源 <code>Agent-centric-real-to-sim/2026-12-08-Atlas.pdf</code> · <a href="../../index.html">返回 Library</a></div></footer>
+
+<div class="lightbox" hidden><img alt=""></div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<script>
+(() => {
+  const root = document.documentElement;
+  const tok = name => getComputedStyle(root).getPropertyValue(name).trim();
+  const dark = () => root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  let seq = 0;
+
+  function setup() {
+    mermaid.initialize({
+      startOnLoad: false, securityLevel: "loose", theme: "base",
+      flowchart: { htmlLabels: true, curve: "basis", useMaxWidth: false, padding: 10, nodeSpacing: 36, rankSpacing: 46 },
+      themeVariables: {
+        darkMode: dark(), fontFamily: tok("--f-body"), fontSize: "15px",
+        background: tok("--surface"), mainBkg: tok("--surface"), primaryColor: tok("--surface"),
+        primaryTextColor: tok("--ink"), textColor: tok("--ink"), primaryBorderColor: tok("--accent"),
+        lineColor: tok("--muted"), clusterBkg: tok("--bg"), clusterBorder: tok("--rule"),
+        titleColor: tok("--muted"), edgeLabelBackground: tok("--surface")
+      }
+    });
+  }
+
+  async function draw(box) {
+    if (!box.dataset.src) {  // innerHTML keeps the <b>/<br/> label markup that textContent would drop
+      const t = document.createElement("textarea");
+      t.innerHTML = box.querySelector("pre").innerHTML;
+      box.dataset.src = t.value;
+    }
+    try {
+      const sc = document.createElement("div");
+      sc.className = "flow-scroller";
+      sc.innerHTML = (await mermaid.render("flow" + ++seq, box.dataset.src)).svg;
+      box.replaceChildren(sc);
+      scale(sc.querySelector("svg"));
+      const hint = document.createElement("p");
+      hint.className = "scroll-hint"; hint.setAttribute("aria-hidden", "true"); hint.textContent = "\u2190 \u6a2a\u5411\u6eda\u52a8 \u2192";
+      box.append(hint);
+      sc.addEventListener("scroll", () => fit(box), { passive: true });
+      fit(box);
+    } catch (err) {
+      box.innerHTML = "<pre></pre>";
+      box.firstChild.textContent = box.dataset.src;
+      console.error("flowchart failed to parse", err);
+    }
+    box.dataset.drawn = "1";
+  }
+  // Mermaid lays the chart out at natural size (useMaxWidth: false). The SVG then scales with
+  // the box through its viewBox, down to 70% of natural width; narrower boxes scroll it.
+  function scale(svg) {
+    const w = svg && (parseFloat(svg.getAttribute("width")) || (svg.viewBox.baseVal && svg.viewBox.baseVal.width));
+    if (!w) return;
+    svg.style.width = "100%"; svg.style.maxWidth = w + "px"; svg.style.minWidth = Math.round(w * 0.7) + "px"; svg.style.height = "auto";
+  }
+  function fit(box) {
+    const sc = box.querySelector(".flow-scroller");
+    const scrolls = !!sc && sc.scrollWidth > sc.clientWidth + 1;
+    box.classList.toggle("scrolls", scrolls);
+    box.classList.toggle("at-end", scrolls && sc.scrollLeft + sc.clientWidth >= sc.scrollWidth - 1);
+  }
+  // Mermaid cannot measure text inside a closed <details>, so draw a chart when it first shows.
+  async function drawShown() {
+    for (const box of document.querySelectorAll(".flow:not([data-drawn])"))
+      if (!box.closest("details:not([open])")) await draw(box);
+  }
+  async function redraw() {
+    setup();
+    document.querySelectorAll(".flow[data-drawn]").forEach(b => delete b.dataset.drawn);
+    await drawShown();
+  }
+
+  function openFromHash() {
+    const el = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+    if (el && el.tagName === "DETAILS" && !el.open) { el.open = true; el.scrollIntoView(); }
+  }
+
+  const expand = document.getElementById("expand-all");
+  expand?.addEventListener("click", () => {
+    const all = [...document.querySelectorAll("details.stage")];
+    const open = !all.every(d => d.open);
+    all.forEach(d => { d.open = open; });
+    expand.textContent = open ? "全部收起" : "全部展开";
+  });
+
+  const box = document.querySelector(".lightbox");
+  document.addEventListener("click", e => {
+    const img = e.target.closest(".paper-fig img");
+    if (img) { box.firstChild.src = img.src; box.firstChild.alt = img.alt; box.hidden = false; }
+    else if (e.target.closest(".lightbox")) box.hidden = true;
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") box.hidden = true; });
+
+  if (!window.mermaid) return;  // offline: the <pre> sources stay readable
+  addEventListener("hashchange", openFromHash);
+  addEventListener("resize", () => document.querySelectorAll(".flow[data-drawn]").forEach(fit));
+  document.addEventListener("toggle", e => { if (e.target.open) drawShown(); }, true);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
+  new MutationObserver(redraw).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => { setup(); openFromHash(); drawShown(); });
+})();
+</script>
+<!-- library.js (build_index.py copies it to the library root) puts the star in the top bar.
+     A temporary page has no library: delete the next line. -->
+<script src="../../library.js"></script>
+</body>
+</html>
