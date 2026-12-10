@@ -505,6 +505,8 @@ flowchart TD
     <div class="stage-body">
       <ul class="tight">
         <li><b>Why：</b>一种分只抓一种错。墙对了，锅可以没有；锅有了，可以浮在空中。</li>
+        <li><b>不要求一模一样：</b>五项都是 0–1 的连续分。Object matching、Layout、Visual fidelity 只靠视觉，Geometry 比 3D 表面。</li>
+        <li><b>物理单独一项，不和真锅比：</b>只查搭出来的东西放不放得稳。所有物体用同样的密度和摩擦，铰链和变形不测。</li>
       </ul>
       <figure class="paper-fig">
         <div class="mat"><img src="2026-12-10-AgentReconArena/fig2-s3.jpg" alt="Fig. 2 right panel: evidence and the five aspects"></div>
@@ -520,12 +522,23 @@ flowchart TD
           <tr><th>得分</th><th>问什么</th><th>怎么量</th><th>厨房里能抓到的错</th></tr>
           <tr><td><b>Geometry</b></td><td>表面在不在该在的地方</td><td>重建和激光扫描各撒点，5 cm 内算对上；“搭的有多少是对的”和“真的有多少被搭出来”合成一个 F-score</td><td>墙偏了 20 cm</td></tr>
           <tr><td><b>Object matching</b></td><td>每件东西有没有、像不像</td><td>SAM 3 拿照片里的锅，去同视角的渲染里找；找到才计分，把握越大分越高</td><td>漏了锅，或锅搭成一个方块</td></tr>
-          <tr><td><b>Layout</b></td><td>东西摆得对不对</td><td>照片和渲染各切成 28×42 个小格，同一位置的格子比 DINOv3 特征</td><td>冰箱挪到了另一面墙</td></tr>
+          <tr><td><b>Layout</b></td><td>位置、大小对不对</td><td>照片和渲染各切成 28×42 个小格，同一位置的格子比 DINOv3 特征</td><td>冰箱挪到了另一面墙</td></tr>
           <tr><td><b>Visual fidelity</b></td><td>整体看着像不像</td><td>整张照片和整张渲染各一个 DINOv3 特征，比一次</td><td>白墙做成蓝墙</td></tr>
           <tr><td><b>Physical stability</b></td><td>放得稳不稳</td><td>MuJoCo 里一次只放开一件，其他固定，10 秒内重心移动不到 5 cm 算稳</td><td>锅陷进台面，或浮在半空</td></tr>
         </table>
       </div>
       <p class="note">最后一列除“蓝墙”（§4.2）外，是按各项定义举的例子。</p>
+      <p class="eyebrow" style="margin-top:1rem">Object matching 怎么认出这口锅</p>
+      <div class="flow"><pre>
+flowchart TD
+  P["<b>考卷照片</b><br/><span class='ex'>锅的 mask，人审过</span>"]:::example --> T
+  R["<b>agent 场景的渲染</b><br/>同一个相机位置"] --> T
+  T["<b>SAM 3 找同一口锅</b><br/><span class='ex'>给出区域 + 把握 3.5</span>"] --> C
+  C["<b>零件归属</b><br/><span class='ex'>重合够 0.4 → 归锅</span>"] --> S
+  S["<b>最高把握 ÷ 7</b><br/><span class='ex'>3.5 ÷ 7 = 0.5 分</span>"]:::win
+  C --> Z["<b>没有零件归它</b><br/><span class='ex'>0 分</span>"]:::gap
+      </pre></div>
+      <p class="note">把握 3.5 是假设的数。所以这一项问的是“还认得出是那口锅吗”，不是“形状一样吗”（后半句是我的推断）；大小和位置的错主要由 Layout 抓。</p>
       <p class="eyebrow" style="margin-top:1rem">公式里的符号</p>
       <div class="table-wrap">
         <table class="grid">
@@ -538,7 +551,6 @@ flowchart TD
         </table>
       </div>
       <ul class="tight">
-        <li><b>Object matching 连起来读：</b>锅在某个视角里被 SAM 3 找到，把握 3.5（假设）→ 3.5 ÷ 7 = 0.5 分；漏掉的锅 0 分；所有物体取平均。</li>
         <li><b>Physical stability 只算搭出来且匹配上的物体。</b>所以要和匹配数一起看：Claude Opus 5.5 (low) 有 0.782，但平均每个场景只匹配上 4.5 件（Tab. A.2）。</li>
         <li><b>穿插只罚一次：</b>锅陷进台面超过 1 cm，仿真锅的时候就把台面拿掉，锅掉下去算不稳；台面自己不受连累。</li>
       </ul>
