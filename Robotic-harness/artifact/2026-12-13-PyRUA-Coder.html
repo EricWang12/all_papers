@@ -189,6 +189,20 @@ footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 3rem; font-siz
 }
 pre.code { margin: .6rem 0 0; padding: .75rem .9rem; background: var(--surface); border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: 6px; font: .8rem/1.55 var(--f-mono); overflow-x: auto; white-space: pre; max-width: 100%; }
 pre.code .hl { color: var(--ex); background: var(--ex-bg); }
+pre.code.out { border-left-color: var(--win); }
+.run-turn { border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); padding: .9rem 1rem; margin: 1rem 0; scroll-margin-top: 4rem; }
+.run-turn h3 { margin: 0 0 .3rem; font-size: 1.05rem; }
+.run-turn .tn { display: inline-block; min-width: 1.6rem; margin-right: .5rem; padding: 0 .4rem; border-radius: 6px; background: var(--accent); color: var(--surface); font: 700 .85rem/1.6 var(--f-mono); text-align: center; }
+.chips { display: flex; flex-wrap: wrap; gap: .35rem; margin: .3rem 0 .7rem; }
+.chips span { font: .75rem var(--f-mono); color: var(--muted); border: 1px solid var(--rule); border-radius: 999px; padding: .05rem .55rem; }
+.run-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1rem; }
+.shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.shots figure { margin: 0; }
+.shots img { width: 100%; display: block; border-radius: 4px; }
+.shots figcaption { font: .74rem var(--f-mono); color: var(--muted); margin-top: .2rem; }
+.lab { font: 600 .74rem var(--f-mono); color: var(--muted); margin: .7rem 0 0; }
+.run-turn .lab:first-child { margin-top: 0; }
+@media (max-width: 760px) { .run-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>
 <script type="application/json" id="agent-context">{
  "about": "Hidden from readers: the facts an agent needs to answer questions about this page and to change it. Written by the paper-explain skill's build_index.py.",
@@ -214,6 +228,7 @@ pre.code .hl { color: var(--ex); background: var(--ex-bg); }
   "problem",
   "l1",
   "l2",
+  "run",
   "l3",
   "results",
   "limits",
@@ -237,7 +252,7 @@ pre.code .hl { color: var(--ex); background: var(--ex-bg); }
     <span class="crumb"><a href="../../index.html">Library</a><span class="proj"> / Robotic-harness</span></span>
     <div class="jump">
       <a href="#tldr">TL;DR</a><a href="#problem">Problem</a><a href="#related">Related work</a><a href="#l1">Big picture</a>
-      <a href="#l2">Stages</a><a href="#l3">Details</a><a href="#results">Results</a>
+      <a href="#l2">Stages</a><a href="#run">Run</a><a href="#l3">Details</a><a href="#results">Results</a>
       <a href="#limits">Limits</a><a href="#for-you">For you</a>
     </div>
   </div>
@@ -371,6 +386,371 @@ flowchart TD
   <p class="flow-hint">点击 stage 展开 Level 3 细节。贯穿 stage 2、4、6 的机制："做完了"由 policy 自己宣布，见 <a href="#stage-all">finish 是 policy 的声明</a>。</p>
 </section>
 
+<section id="run">
+  <p class="eyebrow">实测 · End-to-end inference</p>
+  <h2>一次真实回合从头到尾：9 轮、138 个 native action、模型推理共 3.6 s，每一步的中间输出</h2>
+  <p class="note" style="margin:0 0 .6rem">本机用论文发布的 harness + 托管 API 跑 LIBERO-Object task 0、seed 40（2026-12-13）。下面的代码、打印结果、相机画面、token 和计时都取自这次运行的记录（<code>demo_outputs/demo3/</code>）。SAM 3 的 mask 运行时没有存图，是在同一张图、同一个 prompt 上重跑画出来的：score、中心点和像素面积都和运行记录一致。</p>
+  <div class="flow"><pre>
+flowchart TD
+  P0["<b>0 · 拼 prompt</b><br/><span class='ex'>7,641 tokens + 2 张图</span>"] --> T1["<b>1 · 先看场景</b><br/><span class='ex'>选成红绿罐 0.385</span>"]:::gap
+  T1 --> T2["<b>2 · 改说法再找</b><br/><span class='ex'>蓝罐 0.629</span>"]:::win
+  T2 --> T3["<b>3 · 接近</b><br/><span class='ex'>罐顶上方 8 cm，22 步</span>"]
+  T3 --> T4["<b>4 · 下降 + 夹住</b><br/><span class='ex'>18 步，夹宽 0.062 m</span>"]
+  T4 --> T5["<b>5 · 抬起</b><br/><span class='ex'>z = 1.06 m，22 步</span>"]
+  T5 --> T6["<b>6 · 搬到篮子上方</b><br/><span class='ex'>46 步</span>"]
+  T6 --> T7["<b>7 · 放低进篮</b><br/><span class='ex'>z = 0.935 m，12 步</span>"]
+  T7 --> T8["<b>8 · 松开 + 退出</b><br/><span class='ex'>18 步，第 132 步达成</span>"]
+  T8 --> T9["<b>9 · finish</b><br/><span class='ex'>success，判定通过</span>"]:::win
+  click P0 href "#run-0"
+  click T1 href "#run-1"
+  click T2 href "#run-2"
+  click T3 href "#run-3"
+  click T4 href "#run-4"
+  click T5 href "#run-5"
+  click T6 href "#run-6"
+  click T7 href "#run-7"
+  click T8 href "#run-8"
+  click T9 href "#run-9"
+  </pre></div>
+  <p class="flow-hint">每一轮都是同一个循环（见 Big picture）：模型写一个 cell → harness 在持久 Python session 里执行，<code>robo.locate</code> 调 SAM 3 + 深度，<code>robo.move_to</code> 由控制器拆成 native action → 打印结果和一张新图回给模型。点节点跳到那一轮。</p>
+
+  <div class="table-wrap">
+    <table class="grid">
+      <tr><th>轮</th><th>做了什么</th><th>输入 tokens</th><th>输出 tokens</th><th>模型推理</th><th>执行</th><th>native action</th></tr>
+      <tr><td>1</td><td>locate 汤罐、篮子</td><td>7,641</td><td>112</td><td>0.30 s</td><td>2.86 s</td><td>0</td></tr>
+      <tr><td>2</td><td>换个说法再 locate</td><td>8,485</td><td>127</td><td>0.34 s</td><td>0.49 s</td><td>0</td></tr>
+      <tr><td>3</td><td>接近</td><td>8,880</td><td>163</td><td>0.44 s</td><td>0.50 s</td><td>22</td></tr>
+      <tr><td>4</td><td>下降 + 夹住</td><td>9,568</td><td>326</td><td>0.74 s</td><td>1.32 s</td><td>18</td></tr>
+      <tr><td>5</td><td>抬起</td><td>10,526</td><td>164</td><td>0.36 s</td><td>0.57 s</td><td>22</td></tr>
+      <tr><td>6</td><td>搬到篮子上方</td><td>11,219</td><td>137</td><td>0.38 s</td><td>2.02 s</td><td>46</td></tr>
+      <tr><td>7</td><td>放低</td><td>11,877</td><td>145</td><td>0.37 s</td><td>0.46 s</td><td>12</td></tr>
+      <tr><td>8</td><td>松开 + 退出</td><td>12,545</td><td>180</td><td>0.45 s</td><td>1.75 s</td><td>18</td></tr>
+      <tr><td>9</td><td>finish</td><td>13,292</td><td>62</td><td>0.23 s</td><td>—</td><td>0</td></tr>
+      <tr><td><b>合计</b></td><td></td><td><b>94,033</b></td><td><b>1,416</b></td><td><b>3.6 s</b></td><td></td><td><b>138</b> / 280</td></tr>
+    </table>
+  </div>
+  <p class="note">输入 tokens 每轮上涨，因为之前的 cell、打印结果和图都留在上下文里（代码即记忆）。模型推理是 API 返回的 <code>inference_s</code>；加上排队和网络，每次请求 0.8–1.4 s。执行包括 SAM 3 和仿真步进。</p>
+
+  <div class="run-turn" id="run-0">
+    <h3><span class="tn">0</span>拼 prompt：harness 把机器人、任务和 API 写成第一条消息</h3>
+    <div class="chips"><span>prompt.txt 24,228 字符</span><span>7,641 tokens（含 2 张 640×480 图）</span><span>启动仿真 42.3 s</span></div>
+    <div class="run-grid">
+      <div>
+        <div class="table-wrap"><table class="grid">
+          <tr><th>prompt 的四段</th><th>字符</th><th>内容</th></tr>
+          <tr><td>How you control the robot</td><td>1,814</td><td>只有一个 <code>python(code)</code> 工具，持久 session</td></tr>
+          <tr><td>How the episode is scored</td><td>872</td><td>用 <code>finish</code> 结束，评测在那时判定</td></tr>
+          <tr><td>API reference</td><td>19,562</td><td>12 个 <code>robo.*</code> 函数，由 robot class 的 docstring 生成</td></tr>
+          <tr><td>Task card</td><td>1,980</td><td>指令 + Embodiment Card</td></tr>
+        </table></div>
+        <p class="lab">Task card 节选</p>
+<pre class="code">- task instruction (authoritative): 'Pick the alphabet soup and place it in the basket'
+- embodiment: LIBERO's single-arm station: one Panda arm (Franka Robotics) over the floor
+  - arm: 'right', 7 revolute joints; ... a native action moves the grasp point
+    by at most about 0.013 m and turns it by at most about 4 deg
+  - gripper: parallel two-finger; ... fully open 0.077 m
+  - cameras: cam_head (fixed, ... 58 x 45 deg); cam_right_wrist (on the right gripper,
+    91 x 75 deg); each 480 rows x 640 cols, with depth</pre>
+      </div>
+      <div class="shots">
+        <figure><img src="2026-12-13-PyRUA-Coder/run-s0-head.jpg" alt="头部相机初始画面"><figcaption>cam_head，第 0 步</figcaption></figure>
+        <figure><img src="2026-12-13-PyRUA-Coder/run-s0-wrist.jpg" alt="手腕相机初始画面"><figcaption>cam_right_wrist，第 0 步</figcaption></figure>
+      </div>
+    </div>
+  </div>
+
+  <div class="run-turn" id="run-1">
+    <h3><span class="tn">1</span>先看场景：找汤罐和篮子，没有动作</h3>
+    <div class="chips"><span>输出 112 tokens</span><span>推理 0.30 s</span><span>执行 2.86 s</span><span>0 native action</span></div>
+    <div class="run-grid">
+      <div>
+        <p class="lab">模型写的 cell（橙色是 RCR 注释）</p>
+<pre class="code"><span class="hl"># Read the task and locate the alphabet soup can and basket before planning the grasp.</span>
+print(robo.task)
+soup = robo.locate('alphabet soup can')
+basket = robo.locate('basket')
+<span class="hl"># Expect the soup to be the blue can on the left and the basket on the right of the head image.</span>
+print('soup', soup)
+print('basket', basket)
+print(robo.state())</pre>
+        <p class="lab">返回给模型</p>
+<pre class="code out">soup ObjectPose(found=True, center_xyz=(-0.0275, 0.2995, 0.8055), top_z=0.846, ...,
+     score=0.385, centroid=(313, 336), area_px=2248, camera='cam_head')
+basket ObjectPose(found=True, center_xyz=(-0.2505, 0.1411, 0.8369), top_z=0.9089, ...,
+     score=0.906, centroid=(245, 459), area_px=10233, camera='cam_head')
+State(step=0, ...)</pre>
+      </div>
+      <div>
+        <div class="shots">
+          <figure><img src="2026-12-13-PyRUA-Coder/run-mask-wrong.jpg" alt="SAM 3 把前面的红绿罐当成了汤罐"><figcaption>'alphabet soup can' → 红绿罐，0.385</figcaption></figure>
+          <figure><img src="2026-12-13-PyRUA-Coder/run-mask-basket.jpg" alt="SAM 3 找到篮子"><figcaption>'basket' → 篮子，0.906</figcaption></figure>
+        </div>
+        <ul class="tight">
+          <li><code>locate</code>：SAM 3 按文字给出 mask，再用深度图把 mask 变成 3D 坐标、罐顶高度 <code>top_z</code>。</li>
+          <li>注释写下了预期："蓝罐在左边"。结果中心在第 313 行第 336 列，是画面中间那罐红绿的，和预期不符。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="run-turn" id="run-2">
+    <h3><span class="tn">2</span>发现选错，换个说法再找，没有动作</h3>
+    <div class="chips"><span>输出 127 tokens</span><span>推理 0.34 s</span><span>执行 0.49 s</span><span>0 native action</span></div>
+    <div class="run-grid">
+      <div>
+        <p class="lab">模型写的 cell</p>
+<pre class="code"><span class="hl"># Disambiguate the alphabet soup from the red-and-green can that the first mask selected.</span>
+soup = robo.locate('blue alphabet soup can on the left')
+<span class="hl"># Expect a centroid near row 225, column 202, unlike the red-and-green can at row 313, column 336.</span>
+print(soup)
+display(robo.image('cam_head')[195:375,175:370])</pre>
+        <p class="lab">返回给模型</p>
+<pre class="code out">ObjectPose(found=True, center_xyz=(0.2434, 0.0301, 0.8056), top_z=0.8463, ...,
+     score=0.629, centroid=(226, 200), area_px=1287, camera='cam_head')
++ 图 display_0</pre>
+      </div>
+      <div>
+        <div class="shots">
+          <figure><img src="2026-12-13-PyRUA-Coder/run-mask-right.jpg" alt="SAM 3 罩住牛奶盒后面的蓝色汤罐"><figcaption>改写后 → 蓝罐，0.629</figcaption></figure>
+          <figure><img src="2026-12-13-PyRUA-Coder/run-display.jpg" alt="模型自己裁的头部相机局部，含牛奶盒、蓝罐和红绿罐"><figcaption>display_0：模型要求看的局部</figcaption></figure>
+        </div>
+        <ul class="tight">
+          <li>这就是 RCR：注释把"上一次选错了哪个、这次期望中心在哪"写下来，下一行据此改了 prompt。</li>
+          <li>新结果中心 (226, 200)，正是注释预期的 (225, 202) 附近。<code>soup</code> 变量被覆盖，后面几轮都用它。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="run-turn" id="run-3">
+    <h3><span class="tn">3</span>接近：移到罐顶上方 8 cm</h3>
+    <div class="chips"><span>输出 163 tokens</span><span>推理 0.44 s</span><span>执行 0.50 s</span><span>22 native action</span></div>
+    <div class="run-grid">
+      <div>
+        <p class="lab">模型写的 cell</p>
+<pre class="code"><span class="hl"># Approach the blue soup can from above with fingers aligned near the initial yaw to save rotation.</span>
+sx, sy, _ = soup.center_xyz
+<span class="hl"># The can top is 0.8463 m, so a grasp point 8 cm above it clears the can and nearby milk carton.</span>
+approach = robo.move_to([sx, sy, soup.top_z + 0.08], arm='right', gripper=robo.OPEN, pitch=90, yaw=-180, roll=0)
+<span class="hl"># Expect the approach to reach before descending to grasp the can.</span>
+print(approach)
+robo.show('cam_right_wrist')</pre>
+        <p class="lab">返回给模型</p>
+<pre class="code out">Move(arm='right', target_xyz=(0.2434, 0.0301, 0.9263), final_xyz=(0.2459, 0.0303, 0.9271),
+     dist_to_target_m=0.0027, reached=True, path='line', steps_used=22)
++ 图 cam_right_wrist</pre>
+      </div>
+      <div>
+        <div class="shots">
+          <figure><img src="2026-12-13-PyRUA-Coder/run-s1-head.jpg" alt="手臂移到汤罐上方"><figcaption>cam_head，第 22 步</figcaption></figure>
+          <figure><img src="2026-12-13-PyRUA-Coder/run-s1-wrist.jpg" alt="手腕相机正下方是汤罐的盖子"><figcaption>cam_right_wrist（回给模型）</figcaption></figure>
+        </div>
+        <ul class="tight">
+          <li>目标 z = 0.8463 + 0.08 = 0.9263 m，直接从上一轮的 <code>top_z</code> 算出来。控制器每个 native action 最多移 0.013 m，这一段用了 22 个，误差 2.7 mm。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="run-turn" id="run-4">
+    <h3><span class="tn">4</span>下降 + 夹住：一个 cell 里两个动作，夹取由 <code>if down.reached</code> 把关</h3>
+    <div class="chips"><span>输出 326 tokens</span><span>推理 0.74 s</span><span>执行 1.32 s</span><span>13 + 5 native action</span></div>
+    <div class="run-grid">
+      <div>
+        <p class="lab">模型写的 cell</p>
+<pre class="code"><span class="hl"># Refine the can position from the wrist view and grasp 3 cm below its top rim.</span>
+close_soup = robo.locate('blue soup can', camera='cam_right_wrist')
+<span class="hl"># Expect the wrist measurement to agree with the blue can at approximately x=0.2434, y=0.0301.</span>
+print(close_soup)
+<span class="hl"># Keep the head-measured center unless the wrist provides a consistent refinement.</span>
+if close_soup.found and close_soup.center_xyz is not None and np.linalg.norm(np.array(close_soup.center_xyz[:2])-[sx,sy]) &lt; 0.04:
+    sx, sy = close_soup.center_xyz[:2]
+<span class="hl"># A grasp point 0.03 m below the can top puts the pads against the can sides while avoiding the floor.</span>
+down = robo.move_to([sx, sy, soup.top_z - 0.03], arm='right', gripper=robo.OPEN, pitch=90, yaw=-180, roll=0)
+<span class="hl"># Expect the descent to reach without hitting the rim.</span>
+print(down)
+<span class="hl"># Only close after reaching the intended grasp height.</span>
+if down.reached:
+    grasp = robo.set_gripper('right', robo.CLOSE)
+    <span class="hl"># Expect a held width near the can diameter, about 0.064 m.</span>
+    print(grasp)
+robo.show('cam_head')</pre>
+        <p class="lab">返回给模型</p>
+<pre class="code out">ObjectPose(found=False, ..., camera='cam_right_wrist')
+Move(arm='right', target_xyz=(0.2434, 0.0301, 0.8163), final_xyz=(0.2439, 0.0278, 0.8152),
+     dist_to_target_m=0.0026, reached=True, steps_used=13)
+Gripper(arm='right', commanded='closed', opening=0.803, holding=True, width_m=0.062,
+     steps_used=5, step=40, step_limit=280)
++ 图 cam_head</pre>
+      </div>
+      <div>
+        <div class="shots">
+          <figure><img src="2026-12-13-PyRUA-Coder/run-mask-wrist.jpg" alt="手腕相机只看到深色罐盖，SAM 3 没有找到"><figcaption>手腕 locate：最高 0.180 &lt; 0.2，found=False</figcaption></figure>
+          <figure><img src="2026-12-13-PyRUA-Coder/run-s2-wrist.jpg" alt="下降后罐子在两指之间"><figcaption>下降后（第 35 步）</figcaption></figure>
+          <figure><img src="2026-12-13-PyRUA-Coder/run-s3-head.jpg" alt="夹住汤罐"><figcaption>夹住后 cam_head（第 40 步，回给模型）</figcaption></figure>
+          <figure><img src="2026-12-13-PyRUA-Coder/run-s3-wrist.jpg" alt="夹住后的手腕视角"><figcaption>夹住后 cam_right_wrist</figcaption></figure>
+        </div>
+        <ul class="tight">
+          <li>手腕相机从正上方只看到深色罐盖，SAM 3 最高分 0.180，低于阈值，返回 found=False；代码里的 <code>if</code> 守卫于是保留头部相机测的坐标，没有被坏数据带偏。</li>
+          <li>下降到 z = 0.8463 − 0.03 = 0.8163 m，reached 才夹；夹宽 0.062 m，和注释预期的罐径 0.064 m 一致，<code>holding=True</code>。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="run-turn" id="run-5">
+    <h3><span class="tn">5</span>抬起：高度按篮子边缘算</h3>
+    <div class="chips"><span>输出 164 tokens</span><span>推理 0.36 s</span><span>执行 0.57 s</span><span>22 native action</span></div>
+    <div class="run-grid">
+      <div>
+        <p class="lab">模型写的 cell</p>
+<pre class="code"><span class="hl"># Lift the grasped soup high enough for its bottom to clear the basket rim.</span>
+<span class="hl"># The can extends 0.0513 m below the grasp point, so z=1.06 clears the 0.9089 m basket rim generously.</span>
+lift = robo.move_to([sx, sy, 1.06], arm='right', gripper=robo.CLOSE, pitch=90, yaw=-180, roll=0)
+<span class="hl"># Expect a successful lift with the gripper still separated by the can.</span>
+print(lift)
+print(robo.state().right.gripper)
+robo.show('cam_head')</pre>
+        <p class="lab">返回给模型</p>
+<pre class="code out">Move(arm='right', target_xyz=(0.2434, 0.0301, 1.06), final_xyz=(0.2434, 0.0308, 1.0599),
+     dist_to_target_m=0.0007, reached=True, steps_used=22)
+0.8004
++ 图 cam_head</pre>
+      </div>
+      <div>
+        <div class="shots">
+          <figure><img src="2026-12-13-PyRUA-Coder/run-s4-head.jpg" alt="汤罐被抬起"><figcaption>cam_head，第 62 步（回给模型）</figcaption></figure>
+          <figure><img src="2026-12-13-PyRUA-Coder/run-s4-wrist.jpg" alt="抬起后的手腕视角"><figcaption>cam_right_wrist</figcaption></figure>
+        </div>
+        <ul class="tight">
+          <li>注释里的 0.9089 m 是第 1 轮 <code>basket.top_z</code>：四轮之前测的量还在上下文里，被拿来算安全高度。</li>
+          <li>夹爪读数 0.8004 没有回到全开，说明罐子还在两指之间。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="run-turn" id="run-6">
+    <h3><span class="tn">6</span>搬到篮子上方：直接用第 1 轮的 <code>basket</code> 变量</h3>
+    <div class="chips"><span>输出 137 tokens</span><span>推理 0.38 s</span><span>执行 2.02 s</span><span>46 native action</span></div>
+    <div class="run-grid">
+      <div>
+        <p class="lab">模型写的 cell</p>
+<pre class="code"><span class="hl"># Carry the visibly held blue soup can above the basket opening.</span>
+bx, by, _ = basket.center_xyz
+<span class="hl"># Keep the can bottom above the rim during the lateral transfer to the basket center.</span>
+transfer = robo.move_to([bx, by, 1.06], arm='right', gripper=robo.CLOSE, pitch=90, yaw=-180, roll=0)
+<span class="hl"># Expect the can to arrive centered above the basket without collision.</span>
+print(transfer)
+robo.show('cam_head')</pre>
+        <p class="lab">返回给模型</p>
+<pre class="code out">Move(arm='right', target_xyz=(-0.2505, 0.1411, 1.06), final_xyz=(-0.2512, 0.1429, 1.0617),
+     dist_to_target_m=0.0025, reached=True, steps_used=46)
++ 图 cam_head</pre>
+      </div>
+      <div>
+        <div class="shots">
+          <figure><img src="2026-12-13-PyRUA-Coder/run-s5-head.jpg" alt="汤罐被搬到篮子上方"><figcaption>cam_head，第 108 步（回给模型）</figcaption></figure>
+          <figure><img src="2026-12-13-PyRUA-Coder/run-s5-wrist.jpg" alt="手腕相机下方是篮子"><figcaption>cam_right_wrist：下面就是篮子</figcaption></figure>
+        </div>
+        <ul class="tight">
+          <li>横移约 0.5 m，这一轮最长：46 个 native action。坐标没有重新测，直接来自第 1 轮的 <code>basket</code>（代码即记忆）。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="run-turn" id="run-7">
+    <h3><span class="tn">7</span>放低进篮：罐底进篮、手指留在篮沿之上</h3>
+    <div class="chips"><span>输出 145 tokens</span><span>推理 0.37 s</span><span>执行 0.46 s</span><span>12 native action</span></div>
+    <div class="run-grid">
+      <div>
+        <p class="lab">模型写的 cell</p>
+<pre class="code"><span class="hl"># Lower the can into the basket opening while keeping the gripper above the rim.</span>
+<span class="hl"># At z=0.935 the can bottom is about 0.884, inside the basket, while the fingers remain above its rim.</span>
+lower = robo.move_to([bx, by, 0.935], arm='right', gripper=robo.CLOSE, pitch=90, yaw=-180, roll=0)
+<span class="hl"># Expect a reached insertion pose before releasing the soup.</span>
+print(lower)
+robo.show('cam_head')</pre>
+        <p class="lab">返回给模型</p>
+<pre class="code out">Move(arm='right', target_xyz=(-0.2505, 0.1411, 0.935), final_xyz=(-0.2502, 0.1395, 0.9346),
+     dist_to_target_m=0.0017, reached=True, steps_used=12)
++ 图 cam_head</pre>
+      </div>
+      <div>
+        <div class="shots">
+          <figure><img src="2026-12-13-PyRUA-Coder/run-s6-head.jpg" alt="汤罐放低进入篮子"><figcaption>cam_head，第 120 步（回给模型）</figcaption></figure>
+          <figure><img src="2026-12-13-PyRUA-Coder/run-s6-wrist.jpg" alt="手腕相机看到篮子内部"><figcaption>cam_right_wrist</figcaption></figure>
+        </div>
+        <ul class="tight">
+          <li>注释算了两个高度：罐底 ≈ 0.935 − 0.0513 = 0.884 m，低于篮沿 0.9089 m（在篮内）；手指仍在篮沿之上。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="run-turn" id="run-8">
+    <h3><span class="tn">8</span>松开 + 竖直退出：又一个两动作的 chunk</h3>
+    <div class="chips"><span>输出 180 tokens</span><span>推理 0.45 s</span><span>执行 1.75 s</span><span>2 + 16 native action</span></div>
+    <div class="run-grid">
+      <div>
+        <p class="lab">模型写的 cell</p>
+<pre class="code"><span class="hl"># Release the soup inside the basket and withdraw to reveal the final placement.</span>
+<span class="hl"># The can is centered inside the opening at the reached insertion pose, so opening lets it settle into the basket.</span>
+release = robo.set_gripper('right', robo.OPEN)
+<span class="hl"># Expect a fully open gripper after releasing the can.</span>
+print(release)
+<span class="hl"># Withdraw vertically above the basket rim so the fingers do not drag against it.</span>
+retreat = robo.move_to([bx, by, 1.10], arm='right', gripper=robo.OPEN, pitch=90, yaw=-180, roll=0)
+<span class="hl"># Expect a clear retreat with no held object.</span>
+print(retreat)
+robo.show('cam_head')</pre>
+        <p class="lab">返回给模型</p>
+<pre class="code out">Gripper(arm='right', commanded='open', opening=0.8, holding=False, steps_used=2,
+     step=122, step_limit=280)
+Move(arm='right', target_xyz=(-0.2505, 0.1411, 1.1), final_xyz=(-0.2508, 0.1422, 1.1005),
+     dist_to_target_m=0.0013, reached=True, steps_used=16)
++ 图 cam_head</pre>
+      </div>
+      <div>
+        <div class="shots">
+          <figure><img src="2026-12-13-PyRUA-Coder/run-s7-wrist.jpg" alt="松开后的手腕视角"><figcaption>松开后 cam_right_wrist（第 122 步）</figcaption></figure>
+          <figure><img src="2026-12-13-PyRUA-Coder/run-s8-wrist.jpg" alt="退出后从正上方看到罐子在篮子里"><figcaption>退出后 cam_right_wrist：罐在篮里</figcaption></figure>
+          <figure><img src="2026-12-13-PyRUA-Coder/run-s8-head.jpg" alt="最终画面，汤罐在篮子里"><figcaption>退出后 cam_head（第 138 步，回给模型）</figcaption></figure>
+        </div>
+        <ul class="tight">
+          <li>LIBERO 的检查在第 132 个 native action（退出途中罐子落稳）就成立了，但回合没有自动结束：要等 policy 自己说。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="run-turn" id="run-9">
+    <h3><span class="tn">9</span>finish：policy 宣布成功，评测此时判定</h3>
+    <div class="chips"><span>输出 62 tokens</span><span>推理 0.23 s</span><span>回合结束</span></div>
+    <div class="run-grid">
+      <div>
+        <p class="lab">模型的回复（调用 finish 工具，不是 python）</p>
+<pre class="code">finish(status="success",
+       summary="Placed the alphabet soup can inside the basket and withdrew the gripper.
+                The final view shows the can resting in the basket.")</pre>
+        <p class="lab">result.json（节选）</p>
+<pre class="code out">"status": "completed", "environment_success": true,
+"ending": {"ended_by": "finish", "finish_status": "success",
+           "solved_at_finish": true, "first_solved_step": 132},
+"tool_turns": 9, "env_steps": 138, "policy_wall_s": 19.8</pre>
+      </div>
+      <div>
+        <ul class="tight">
+          <li>成功 = policy 说 <code>finish("success")</code> 且此刻场景检查成立（<code>solved_at_finish: true</code>）；这正是 RL 的奖励定义（见 <a href="#stage-all">finish 是 policy 的声明</a>）。</li>
+          <li>整个回合：控制 19.8 s，其中模型推理共 3.6 s，其余是 API 往返、SAM 3 和仿真步进；另有 42.3 s 花在启动仿真上。</li>
+          <li>8 个 python cell 里，2 个只看（0 个动作），4 个各 1 个动作，2 个是 chunk（下降 + 夹住、松开 + 退出），按 Table 1 的统计口径数。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section id="l3">
   <div class="l3-head">
     <div><p class="eyebrow">Level 3 · Details</p><h2>每个 stage 的细节</h2></div>
@@ -435,29 +815,8 @@ flowchart LR
   c --> a
       </pre></div>
       <div class="on-example">
-        <p class="eyebrow ex-label">Running example 在这一步（本机实测，模型原样输出）</p>
-        <p>第 1 个 cell：<code>locate('alphabet soup can')</code> 返回 score 0.385、中心在第 313 行第 336 列，那是红绿罐。第 2 个 cell 的注释把这件事记了下来，再换个说法定位：</p>
-<pre class="code"><span class="hl"># Disambiguate the alphabet soup from the red-and-green can that the first mask selected.</span>
-soup = robo.locate('blue alphabet soup can on the left')
-<span class="hl"># Expect a centroid near row 225, column 202, unlike the red-and-green can at row 313, column 336.</span>
-print(soup)
-display(robo.image('cam_head')[195:375,175:370])</pre>
-        <p>结果：score 0.629，xyz (0.243, 0.030, 0.806)，就是左边蓝色那罐。第 4 个 cell 是一个 action chunk，注释写目标高度和下一步的预期，<code>if down.reached</code> 守住夹取：</p>
-<pre class="code"><span class="hl"># Refine the can position from the wrist view and grasp 3 cm below its top rim.</span>
-close_soup = robo.locate('blue soup can', camera='cam_right_wrist')
-...
-down = robo.move_to([sx, sy, soup.top_z - 0.03], arm='right', gripper=robo.OPEN, pitch=90, yaw=-180, roll=0)
-<span class="hl"># Only close after reaching the intended grasp height.</span>
-if down.reached:
-    grasp = robo.set_gripper('right', robo.CLOSE)
-    <span class="hl"># Expect a held width near the can diameter, about 0.064 m.</span>
-    print(grasp)</pre>
-        <p>夹住后两指间距 0.062 m。第 6 个 cell 直接用第 1 个 cell 留下的 <code>basket</code> 变量算篮子中心（代码就是记忆），第 9 次调用 <code>finish("success")</code>。全程 9 次调用、138 个 native action、1,416 个输出 token。</p>
-        <div class="media-row">
-          <figure><img src="2026-12-13-PyRUA-Coder/run-start.jpg" alt="开始：汤罐在牛奶盒后面"><figcaption>开始</figcaption></figure>
-          <figure><img src="2026-12-13-PyRUA-Coder/run-lift.jpg" alt="夹起汤罐"><figcaption>第 5 个 cell：抬起</figcaption></figure>
-          <figure><img src="2026-12-13-PyRUA-Coder/run-end.jpg" alt="汤罐在篮子里"><figcaption>finish 时：在篮子里</figcaption></figure>
-        </div>
+        <p class="eyebrow ex-label">Running example 在这一步（本机实测）</p>
+        <p>汤罐回合一共 8 个 python cell + 1 次 finish：第 1、2 个只看（第 2 个用注释记下"第一次 mask 选错了"，换了 locate 的说法），第 4、8 个是两动作的 chunk，第 6 个直接用第 1 个 cell 留下的 <code>basket</code> 变量。每一轮的代码、返回给模型的结果和画面见 <a href="#run">实测：end-to-end inference</a>。</p>
       </div>
     </div>
   </details>
