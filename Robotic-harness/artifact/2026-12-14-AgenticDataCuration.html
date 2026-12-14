@@ -375,6 +375,15 @@ flowchart TD
         <li>可以用相机图像和仿真真值状态；在 200 个 dev 场景成功 ≥98% 才停，在 500 个 held-out 场景成功 ≥97% 才接受（App. A.1）。</li>
         <li>graph 结构是后面的关键：失败的 rollout 能对齐到“从哪个 node 开始出错”（Stage 3）。</li>
       </ul>
+      <p class="eyebrow">privileged code 和 Code as Policies 的代码：同一类，用途相反（§1、§2.1、§6）</p>
+      <div class="table-wrap">
+        <table class="grid">
+          <tr><th></th><th>本文的 privileged code</th><th>Code as Policies</th></tr>
+          <tr><td>看到什么</td><td>仿真真值：物体位姿、接触、内部计时器</td><td>真实传感器，经感知 API</td></tr>
+          <tr><td>谁上机</td><td>不上机；上机的是只看相机的学生（ACT、DP、SmolVLA、π0.5）</td><td>代码本身</td></tr>
+          <tr><td>优化什么</td><td>代码已 ≥97%，改它是为了让 demos 好学</td><td>代码自己的成功率</td></tr>
+        </table>
+      </div>
       <div class="flow"><pre>
 flowchart LR
   P["<b>取 pod</b><br/><span class='ex'>rotate_align<br/>grasp_pod.descend<br/>close</span>"] --> C["<b>插进机器</b><br/><span class='ex'>transport · align<br/>insert_pod.descend<br/>release</span>"]
@@ -382,7 +391,7 @@ flowchart LR
       </pre></div>
       <div class="on-example">
         <p class="eyebrow ex-label">Running example 在这一步</p>
-        <p>Coffee 的 c<sub>0</sub> 有 9 个 node（名字取自 Fig. 4a，分组是我按动作归的），teacher 成功 98.6%（Table 2）。按项目页的记录，它每条 demo 大约停顿 3 次（等感知），抓 pod 时 wrist yaw 按正负号分成两种角度：teacher 自己不受影响，学生会被这两点拖累。</p>
+        <p>Coffee 的 c<sub>0</sub> 有 9 个 node（名字取自 Fig. 4a，分组是我按动作归的），teacher 成功 98.6%（Table 2）。按项目页的记录，它每条 demo 大约停顿 3 次（等感知），抓 pod 时 wrist yaw 按正负号分成两种角度（A 30%、B 70%）。teacher 读得到 pod 的真实朝向，所以不受影响；学生只看图像，两种情况看着差不多，在 A 处失败 74%、B 处 48%（Fig. 4a）。“代码看得到、学生看不到”就是 observability 问题。</p>
       </div>
     </div>
   </details>
