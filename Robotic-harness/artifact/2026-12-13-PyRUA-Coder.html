@@ -318,6 +318,39 @@ flowchart LR
     </table>
   </div>
   <p class="note">来源：论文 §6 Related Work，以及 §1、§3.1、§4.1、§4.3 里的对比；未另行检索。</p>
+  <h3 id="vs-lean">和前作 PyRUA-Lean、和老师 GPT-6 Astra 的具体差别</h3>
+  <div class="table-wrap">
+    <table class="grid">
+      <tr><th></th><th>PyRUA-Lean（前作，main 分支）</th><th>PyRUA-Coder</th></tr>
+      <tr><td>谁写代码</td><td>默认是云端 GPT-6 Astra，经 Codex、Claude Code 或 OpenAI 接口跑循环；开源的只有一个 4B，只在 LIBERO-PRO 的 45 个任务上做过 GRPO</td><td>专门训练的开源 27B：SFT，再在 LIBERO + RoboDojo 上联合 RL</td></tr>
+      <tr><td>能否看到"做完没有"</td><td>能：API 里有 <code>robo.done</code>，就是 benchmark 自己的成功判定</td><td>不能：任何返回值都没有成功标志，只能看图后自己 <code>finish</code></td></tr>
+      <tr><td>prompt</td><td>每个机器人一份 knowledge 文本：坐标系、单位、原语用法、benchmark 怎么判成功</td><td>一个通用 prompt，没有任务或 benchmark 知识，只换 Embodiment Card</td></tr>
+      <tr><td>API</td><td>各平台不同：<code>world_map</code>、<code>release</code>、<code>move_to(step_clip=..., tol=..., max_steps=...)</code>，可选 VLA 原语</td><td>所有平台同一套 12 个函数，<code>check_coder_robot</code> 不一致就拒绝；没有 VLA</td></tr>
+      <tr><td>推理</td><td>模型自己的 CoT（reasoning effort high）</td><td>代码里的 RCR 注释，thinking 关闭</td></tr>
+    </table>
+  </div>
+  <p class="lab">前作文档里 GPT-6 Astra 原样写的一个 cell（LIBERO-PRO，放碗；注释是文档作者加的，这里省略）</p>
+<pre class="code">lower = robo.move_to([*place_xy, placement_z], gripper=+1, step_clip=0.012, tol=0.005, max_steps=100)
+print('lower', lower)
+if lower.reached and not <span class="hl">robo.done</span>:
+    print('release', robo.release())
+print('done', <span class="hl">robo.done</span>)</pre>
+  <p class="note" style="margin-top:.4rem">前作可以直接问 benchmark"做完没有"；PyRUA-Coder 去掉了这个，因为真机上没有这样的判定器（见 <a href="#stage-all">finish 是 policy 的声明</a>）。</p>
+  <div class="table-wrap">
+    <table class="grid">
+      <tr><th>同一套 harness 里</th><th>LIBERO-PRO（单臂）</th><th>RoboDojo（双臂）</th><th>每轮</th></tr>
+      <tr><td>GPT-6 Astra，high effort</td><td>69.3%，每回合 1.9k tokens</td><td>46.7%</td><td>—</td></tr>
+      <tr><td>GPT-6 Astra，max effort</td><td>79.1%，每回合 5.1k tokens</td><td>53.0%</td><td>22.3 s（API）</td></tr>
+      <tr><td><b>PyRUA-Coder</b></td><td><b>80.6%</b>，每回合 1.8k tokens</td><td><b>34.1%</b></td><td>0.91 s（本地 RTX 4090）</td></tr>
+    </table>
+  </div>
+  <ul class="tight">
+    <li>第一阶段就是从 GPT-6 Astra 蒸馏，但学生关掉了 thinking，只学 cell 和注释；RL 之后单臂任务追平老师的 max 档，tokens 约为其 1/3。</li>
+    <li>双臂任务上仍明显弱于老师（34.1% vs 53.0%），论文 §7 也承认落后闭源前沿模型。</li>
+    <li>没见过的 benchmark（RoboTwin、RoboLab）上，论文没有给 GPT-6 Astra 在这套 harness 里的数字。</li>
+    <li>能本地实时跑，靠的是掌握权重（本地 27B、专门的 MTP draft head、FP8）；闭源模型做不到这些。</li>
+  </ul>
+  <p class="note">来源：main 分支 <code>docs/getting-started/how-it-works.md</code>、<code>docs/guide/agents.md</code>、<code>docs/robots/adding-a-robot.md</code>、<code>docs/models/coder.md</code>；Coder 分支 <code>src/pyrualean/harness.py</code>；论文 §2.3（Table 2）、§4.1（Fig. 5）、§5.1。GPT-6 Astra 的数字来自 §2.3 的消融，PyRUA-Coder 的来自 §4.1，回合集可能不完全一样。</p>
 </section>
 
 <section id="l1">
@@ -430,6 +463,31 @@ flowchart TD
     </table>
   </div>
   <p class="note">输入 tokens 每轮上涨，因为之前的 cell、打印结果和图都留在上下文里（代码即记忆）。模型推理是 API 返回的 <code>inference_s</code>；加上排队和网络，每次请求 0.8–1.4 s。执行包括 SAM 3 和仿真步进。</p>
+  <h3 id="run-time">时间花在哪：为什么手臂动得慢</h3>
+  <div class="table-wrap">
+    <table class="grid">
+      <tr><th></th><th>时间</th><th>说明</th></tr>
+      <tr><td>手臂真正在动</td><td>6.9 s（仿真时间）</td><td>138 条 native action ÷ 20 Hz</td></tr>
+      <tr><td>执行 cell 的墙钟时间</td><td>约 10 s</td><td>仿真步进 + CPU 渲染相机图 + 4 次 SAM 3</td></tr>
+      <tr><td>等模型</td><td>8.9 s</td><td>其中模型推理 3.6 s，其余是 API 往返和上传图</td></tr>
+    </table>
+  </div>
+  <ul class="tight">
+    <li><b>IK 不是瓶颈：</b>每次动作只算一次"关节最后到哪"。速度由控制器和刹停决定。</li>
+    <li><b>每步有上限：</b>每条 native action 的 1.0 = 控制器目标挪 5 cm；harness 离目标远时给满（裁到 ±1），但阻抗控制器实际只跟得上每条约 1.3 cm，最快约 0.26 m/s。</li>
+    <li><b>每段都刹停：</b>离目标 3 mm 以内且速度低于 3 cm/s 才算 <code>reached</code>，再执行下一行；连着的几个 <code>move_to</code> 不会连贯衔接。夹爪张合全程约 14 条（0.7 s）。</li>
+    <li><b>速度在 API 下面：</b>Coder 的 API 没有速度参数（前作的 <code>move_to</code> 还有 <code>step_clip</code>），改速度不需要重训模型，但模型看到的结果会变。</li>
+    <li><b>真机上大头在动作和感知（我的估算）：</b>叠方块一次 99.6 s、10–16 次调用，每次调用平均 6–10 s，而模型每轮只要 0.91 s（Table 7、§5.1）。</li>
+  </ul>
+  <p class="lab">如果要加速</p>
+  <ul class="tight">
+    <li><b>只在自由空间加速：</b>实测 138 条里约 90 条在空中（接近 22、抬起 22、搬运 46），48 条在罐子和篮子附近（下降 13、夹 5、放低 12、松开 2、退出 16），后者应保持慢。也可以把抬起 → 搬运 → 放低写进一个 cell，少停几次等模型。</li>
+    <li><b>冲过头：</b>当前速度下又长又快、还带转腕的动作已可能冲过目标约 1 cm 再回来；而模型留的余量只有几厘米（罐底 0.884 m，篮沿 0.9089 m）。</li>
+    <li><b>夹持滑落：</b>加速度大，夹着的罐子（两指间 0.062 m）容易滑；倒液体、叠方块更敏感。</li>
+    <li><b>撞了发现得晚：</b>harness 要连续 6 条动作没进展才判定被挡住；速度越快撞得越重，真机会触发保护停机（论文翻找玩偶第 5 次已出现过）。</li>
+    <li><b>模型的分布变了：</b>它是在当前速度和精度下用 RL 训出来的；<code>reached=False</code>、<code>blocked</code>、掉东西变多时，它没见过这种情况。仿真里步子太大还会让接触穿透、物体被弹开。</li>
+  </ul>
+  <p class="note">来源：<code>src/pyrualean/hosts/libero_dojo_tools.py</code>（<code>servo</code> 和开头说明）、<code>libero_scene.py</code>；实测 <code>openai_events.jsonl</code>、<code>calls.jsonl</code>。</p>
 
   <div class="run-turn" id="run-0">
     <h3><span class="tn">0</span>拼 prompt：harness 把机器人、任务和 API 写成第一条消息</h3>
@@ -816,6 +874,21 @@ flowchart LR
   b --> c["打印结果 + 新图<br/><span class='ex'>score 0.385，选错罐</span>"]
   c --> a
       </pre></div>
+      <p class="eyebrow" style="margin-top:1.2rem">RCR 注释写什么（本机实测原句）</p>
+      <div class="table-wrap">
+        <table class="grid">
+          <tr><th>哪一类</th><th>原句</th><th>起了什么作用</th></tr>
+          <tr><td>写下预期</td><td>第 1 轮 <code># Expect the soup to be the blue can on the left ...</code></td><td>结果中心 (313, 336) 在画面中间，和预期对不上</td></tr>
+          <tr><td>记下哪里不对，写新预期</td><td>第 2 轮 <code># Disambiguate ... from the red-and-green can that the first mask selected.</code> <code># Expect a centroid near row 225, column 202 ...</code></td><td>下一行换了 locate 的说法，结果 (226, 200)，对上了</td></tr>
+          <tr><td>守卫条件的理由</td><td>第 4 轮 <code># Keep the head-measured center unless the wrist provides a consistent refinement.</code></td><td>手腕 locate 失败时，坐标没被带偏</td></tr>
+          <tr><td>数字的含义</td><td>第 7 轮 <code># At z=0.935 the can bottom is about 0.884, inside the basket, ...</code></td><td>说明这个高度为什么安全</td></tr>
+        </table>
+      </div>
+      <ul class="tight">
+        <li>8 个 cell 共 67 行，28 行是注释（42%），按字符算 59%。</li>
+        <li>发给模型的 prompt（<code>prompt.txt</code>）里没有一句要求写注释：这是 Residual Context Distillation（Stage 3）训出来的习惯。</li>
+        <li>"residual"的意思：代码已经写明坐标、顺序和分支，注释只补剩下的那点上下文（为什么、预期什么、上一步哪里不对），类比 ResNet 只学残差。</li>
+      </ul>
       <p class="eyebrow" id="code-to-robot" style="margin-top:1.2rem">一行代码怎么变成机器人动作（本机实测第 2、3 轮）</p>
       <div class="flow"><pre>
 flowchart TD
