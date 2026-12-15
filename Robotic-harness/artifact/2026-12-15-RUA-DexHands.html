@@ -207,6 +207,7 @@ footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 3rem; font-siz
 .vec .f { background: var(--ex-bg); border-color: color-mix(in srgb, var(--ex) 35%, transparent); }
 pre.code { margin: .7rem 0 1rem; padding: .75rem .9rem; background: var(--bg); border: 1px solid var(--rule); border-radius: 6px; font: .8rem/1.55 var(--f-mono); overflow-x: auto; max-width: none; }
 pre.code.wrap { white-space: pre-wrap; }
+#who { margin-top: 1.8rem; }
 .stage-body h3 { margin-top: 1.5rem; }
 .stage-body .note { margin-top: .1rem; }
 .mat img + img { margin-top: .5rem; }
@@ -379,6 +380,35 @@ flowchart TD
     </table>
   </div>
   <p class="note">四条路线的划分和最后一列是我的归纳，各论文没有这样分。Embodied First Exam 有相近的三分法：direct control、code to control、train a policy。</p>
+
+  <h3 id="who">每篇工作里，手指角度由谁出</h3>
+  <p>电机只会把关节转到给它的目标角。目标角从哪来，只有四种答案。手不一样，关节数也不一样。</p>
+  <div class="table-wrap">
+    <table class="grid related">
+      <tr><th>工作</th><th>手 · 手指关节数</th><th>角度从哪来</th></tr>
+      <tr class="group"><th colspan="3">一 · 语言模型自己写（路线 A）</th></tr>
+      <tr><td><b>CurrentDojo</b></td><td>Wuji · 20</td><td>写 20 个角度，或选一个预设手型</td></tr>
+      <tr><td><b>Has GPT-6-Astra…</b></td><td>Allegro · 16（仿真）</td><td>写 16 个角度</td></tr>
+      <tr class="group"><th colspan="3">二 · 普通程序算（路线 B）</th></tr>
+      <tr><td><b>PyRUA-Dex</b></td><td>6–22，看是哪只手</td><td>作者写的手部函数，agent 调用</td></tr>
+      <tr><td><b>AGenCode</b></td><td>XHand · 12，Allegro · 16</td><td>agent 写的控制器</td></tr>
+      <tr><td><b>dexterous-astra 脚本版</b></td><td>Sharpa · 22（仿真）</td><td>agent 写的搜索程序：试很多种动作，挑最好的</td></tr>
+      <tr class="group"><th colspan="3">三 · 放录好的动作（B、C）</th></tr>
+      <tr><td><b>Dataset as Policy</b></td><td>Sharpa · 22</td><td>以前录好的遥操作动作，按尺寸和压力缩放</td></tr>
+      <tr><td><b>Demo2Skill</b></td><td>Sharpa · 22 等</td><td>从人的视频转过来，agent 在仿真里改好后存下</td></tr>
+      <tr class="group"><th colspan="3">四 · 小 model 出（C、D、RL）</th></tr>
+      <tr><td><b>Dex-S0</b></td><td>Sharpa · 22，Allegro · 16</td><td>学示范，真机每个 skill 约 50 段</td></tr>
+      <tr><td><b>REVEAL</b></td><td>Revo3 · 没查到</td><td>RL teacher 教出来的 student</td></tr>
+      <tr><td><b>REUSE</b></td><td>20（仿真）</td><td>先用 RL 训，再教给一个 VLA</td></tr>
+      <tr><td><b>Sys0.5</b></td><td>LEAP · 16（仿真）</td><td>319k 参数的网络，修正上层模型给的动作</td></tr>
+      <tr><td><b>dexterous-astra PPO 版、@walterzhu8</b></td><td>Sharpa · 22（仿真）</td><td>RL，环境和 reward 是 agent 写的</td></tr>
+      <tr><td><b>ACTA</b></td><td>ORCA · 16，另加手腕 1（仿真）</td><td>RL，agent 调训练配置</td></tr>
+      <tr><td><b>RoboPSer</b></td><td>Sharpa · 22，LEAP · 16</td><td>RL，又在真机上接着学</td></tr>
+      <tr><td><b>DexMimicAnything</b></td><td>Wuji · 20</td><td>RL，在人的参考动作上加一点修正</td></tr>
+      <tr><td><b>TactileLab</b></td><td>Allegro、LEAP · 16</td><td>RL，输入里有触觉</td></tr>
+    </table>
+  </div>
+  <p class="note">分类是我的归纳。没列进来的两个：@ZeYanjie 的魔方没公开方法；@frankzydou 的 Wuji 手撑起来，帖子没说角度是模型直接写的，还是它写的脚本算的。</p>
   <figure class="paper-fig">
     <div class="mat"><img src="2026-12-15-RUA-DexHands/web-dexastra-cover.jpg" alt="四格对比：上排转笔，左 Zero-shot 标 Fragile spin，右 PPO 训练后标 Robust spin；下排魔方，左 zero-shot，右训练后"></div>
     <figcaption><b>dexterous-astra 封面</b>（<a href="https://github.com/jianglongye/dexterous-astra">Jianglong Ye</a>，2026-09-17）同一个 GPT-6 Astra、同一只手、同一支笔：左列走 B，右列走 D。</figcaption>
@@ -650,7 +680,7 @@ flowchart LR
           <tr><th></th><th>手指动作从哪来</th><th>agent 给什么</th><th>成绩</th></tr>
           <tr><td><b>Dex-S0</b><br><span class="muted">11-27</span></td><td>每个 skill 约 50 段示范训出的小模型</td><td>skill 名 + 粗轨迹</td><td>真机 5 个任务都 ≥ 4/5</td></tr>
           <tr><td><b>REVEAL</b><br><span class="muted">12-10</span></td><td>RL 训的 teacher → student</td><td>往哪边转、转多久；看到六点后说“就是这面”</td><td>真机 87.5%，最强 baseline 66.25%</td></tr>
-          <tr><td><b>Dataset as Policy</b><br><span class="muted">12-09</span></td><td>300 小时遥操作切成的 211,647 个接触片段</td><td>选哪段、放在物体哪里，缺的自己写代码</td><td>真机 80%，没有片段 18%</td></tr>
+          <tr><td><b>Dataset as Policy</b><br><span class="muted">12-09</span></td><td>以前录好的 300 小时遥操作，切成 211,647 个接触片段</td><td>选哪段、放在物体哪里，缺的自己写代码</td><td>真机 80%，没有片段 18%</td></tr>
         </table>
       </div>
       <div class="flow"><pre>
@@ -671,6 +701,29 @@ flowchart LR
         <li><b>B：</b>相机定手腕放哪，触觉定手指合多紧，没压实就换个位置重试。</li>
         <li><b>C：</b>八步任务，圆点是片段，<code>&lt;/&gt;</code> 是 agent 写的代码。搅拌和放回没有示范，就写代码。</li>
       </ol>
+      <h3>DaP 里，谁出什么</h3>
+      <p>agent 交出的是一个 Python 程序，不是每一步的手部位姿。手指动作来自公开数据集 SharpaDex v1.0，早就在另一台同型号机器人上录好；<b>上机时没有人在操作</b>。</p>
+      <div class="table-wrap">
+        <table class="grid">
+          <tr><th>要定的东西</th><th>谁出</th></tr>
+          <tr><td><b>22 个手指关节</b></td><td>录好的关节角，抓的时候每根手指再乘一个比例</td></tr>
+          <tr><td><b>那个比例</b></td><td>作者写死的几行规则。不是 agent，也不是网络</td></tr>
+          <tr><td><b>手腕</b></td><td>agent 选碰物体的哪里，相机量出物体在哪，两者换算出轨迹</td></tr>
+          <tr><td><b>两段动作之间</b></td><td>motion planning</td></tr>
+          <tr><td><b>没录过的动作</b>：搅拌、放回</td><td>agent 写的代码</td></tr>
+        </table>
+      </div>
+      <h3>瓶盖大小换了怎么办</h3>
+      <p>原样重放，手指还是按旧尺寸合拢，所以它每次都改。</p>
+      <div class="flow"><pre>
+flowchart TD
+  a["<b>挑一段录好的抓握</b><br/>当时抓的东西大小最接近"] --> b["<b>按尺寸缩放</b><br/><span class='ex'>盖小多合，盖大少合</span>"]
+  b --> c["<b>按压力补</b><br/>指尖不够力就再合一点"]:::win
+  c -->|"抓住了"| d["<b>接着拧</b>"]
+  c -->|"没抓住"| r["<b>换个位置再试</b>"]
+  r -->|"还不行"| g["<b>停下，交回 agent</b>"]:::gap
+      </pre></div>
+      <p class="note">三个没见过的瓶子，各 10 次，成功 9、4、9 次（§3.2）。论文没有专门测大小差多少会失败。</p>
       <div class="on-example">
         <p class="eyebrow ex-label">Running example 在这一步</p>
         <p>拿起一支笔（Dex-S0 真机）：agent 自己 <span class="ex">4/5</span>，加 Dex-S0 也是 <span class="ex">4/5</span>，因为笔怎么捏都行。换成要捏准的小番茄：<span class="ex">1/5 → 5/5</span>。接触越挑剔，路线 C 越值。</p>
@@ -842,16 +895,16 @@ flowchart TD
       <tr><td>12-14</td><td><a href="https://arxiv.org/abs/2612.22550">ACTA</a></td><td>D</td><td>agent 调手内转方块的 RL 配置，训练次数是搜索法的 1/3</td><td>仿真</td><td>相关章节</td></tr>
       <tr><td>12-13</td><td><a href="https://arxiv.org/abs/2612.20951">AGenCode</a></td><td>B</td><td>agent 写底层控制器，手内旋转不输 RL</td><td>仿真 + 部分真机</td><td>精读</td></tr>
       <tr><td>12-12</td><td><a href="https://arxiv.org/abs/2612.19531">CurrentDojo</a>、<a href="https://x.com/Curr_Robotics/status/2131779023445594551">X</a></td><td>A</td><td>在真机灵巧手上横比 LLM，自称第一个</td><td>真机</td><td>精读</td></tr>
-      <tr><td>12-12</td><td><a href="https://arxiv.org/abs/2612.19876">Sys0.5</a></td><td>C</td><td>319k 参数的小执行器，补云端模型的延迟</td><td>仿真</td><td>摘要</td></tr>
+      <tr><td>12-12</td><td><a href="https://arxiv.org/abs/2612.19876">Sys0.5</a></td><td>C</td><td>319k 参数的小执行器，补云端模型的延迟</td><td>仿真</td><td>控制部分</td></tr>
       <tr><td>12-10</td><td><a href="https://arxiv.org/abs/2612.16866">REVEAL</a></td><td>C</td><td>agent 决定怎么转骰子才看得到目标面</td><td>仿真 + 真机</td><td>相关章节</td></tr>
-      <tr><td>12-10</td><td><a href="https://arxiv.org/abs/2612.16579">REUSE</a></td><td>C</td><td>VLM 先判断现在的握法能不能用，不能再用 RL skill 换握</td><td>仿真</td><td>摘要</td></tr>
+      <tr><td>12-10</td><td><a href="https://arxiv.org/abs/2612.16579">REUSE</a></td><td>C</td><td>VLM 先判断现在的握法能不能用，不能再用 RL skill 换握</td><td>仿真</td><td>控制部分</td></tr>
       <tr><td>12-09</td><td><a href="https://arxiv.org/abs/2612.14378">Dataset as Policy</a></td><td>B + C</td><td>遥操作数据切成接触片段，agent 拼成新任务</td><td>真机</td><td>精读</td></tr>
       <tr><td>11-30</td><td><a href="https://arxiv.org/abs/2611.41908">RoboPSer</a></td><td>RL</td><td>十种转笔，真机 0% → 98%</td><td>真机</td><td>主体前半</td></tr>
-      <tr><td>11-29</td><td><a href="https://arxiv.org/abs/2611.39288">DexMimicAnything</a></td><td>RL</td><td>一个 policy 跟踪各种人手动作，换新物体也行</td><td>仿真 + 真机</td><td>摘要</td></tr>
-      <tr><td>11-29</td><td><a href="https://arxiv.org/abs/2611.39453">Demo2Skill</a></td><td>B</td><td>第一人称视频 → 仿真里验证过的、agent 可调用的 skill</td><td>仿真 + 真机</td><td>摘要</td></tr>
+      <tr><td>11-29</td><td><a href="https://arxiv.org/abs/2611.39288">DexMimicAnything</a></td><td>RL</td><td>一个 policy 跟踪各种人手动作，换新物体也行</td><td>仿真 + 真机</td><td>控制部分</td></tr>
+      <tr><td>11-29</td><td><a href="https://arxiv.org/abs/2611.39453">Demo2Skill</a></td><td>B</td><td>第一人称视频 → 仿真里验证过的、agent 可调用的 skill</td><td>仿真 + 真机</td><td>控制部分</td></tr>
       <tr><td>11-27</td><td><a href="https://arxiv.org/abs/2611.38281">Dex-S0</a></td><td>C</td><td>agent 说大意，手部控制器管最后几厘米</td><td>仿真 + 真机</td><td>精读</td></tr>
       <tr><td>11-24</td><td><a href="https://arxiv.org/abs/2611.33144">PyRUA-Dex</a></td><td>B</td><td>8 个 agent 一起探索，冻结成程序，会弹琴、写字、开盒</td><td>仿真 + 真机</td><td>精读</td></tr>
-      <tr><td>11-05</td><td><a href="https://arxiv.org/abs/2611.07881">TactileLab</a></td><td>RL</td><td>快速触觉仿真，让 RL 能用上触觉</td><td>仿真 + 真机</td><td>摘要</td></tr>
+      <tr><td>11-05</td><td><a href="https://arxiv.org/abs/2611.07881">TactileLab</a></td><td>RL</td><td>快速触觉仿真，让 RL 能用上触觉</td><td>仿真 + 真机</td><td>控制部分</td></tr>
       <tr><td>10-26</td><td><a href="https://github.com/ryan-seungyong-lee/dexjoco-agent-policy">dexjoco-agent-policy</a></td><td>A 对 B</td><td>同一任务上比两条路线的 harness，Claude Code 可跑；README 还没给结果</td><td>仿真</td><td>README、代码</td></tr>
       <tr><td>10-15</td><td><a href="https://arxiv.org/abs/2610.22471">Has GPT-6-Astra…</a></td><td>A</td><td>DexJoCo 78.2%，Bench2Dex 25.6%；真机自己写抓取 0/3</td><td>仿真 + 真机</td><td>手的章节</td></tr>
       <tr><td>09-17</td><td><a href="https://github.com/jianglongye/dexterous-astra">dexterous-astra</a></td><td>B 对 D</td><td>转笔和魔方，脚本版和 PPO 版都开源</td><td>仿真</td><td>代码</td></tr>
