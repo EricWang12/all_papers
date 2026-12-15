@@ -1,0 +1,879 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>PhysiCalWorld</title>
+<meta name="description" content="先在新场景里随便推几下，把这 12 帧交互压成 1 个 token 交给 world model，它就按这个场景真实的物理（重心、阻尼、摩擦）去预测和规划；训练不用物理标签，测试不用微调。">
+<meta name="paper:title" content="PhysiCalWorld: In-Context Physics Calibration for World Models">
+<meta name="paper:source" content="https://arxiv.org/abs/2610.30125">
+<meta name="paper:venue" content="arXiv 2026">
+<meta name="paper:pdf" content="https://arxiv.org/pdf/2610.30125v1">
+<meta name="paper:date" content="2026-10-21">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;700&display=swap">
+<style>
+/* tokens:start */
+/* Layout: one ~72ch reading column for text; figures and flowcharts use the full 1040px frame.
+   Amber always means "the running example"; blue is structure; red is a gap; green is a win. */
+:root {
+  --bg: #f4f5f7; --surface: #ffffff; --ink: #161a21; --muted: #586070; --rule: #dbe0e7;
+  --accent: #2346c8; --ex: #a84b07; --ex-bg: #fff1e3; --gap: #b3261e; --win: #13784a;
+  --paper: #ffffff; --fig-dim: 1;  /* authors' figures keep their white page in both themes */
+  --f-display: "Archivo", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --f-body: "Atkinson Hyperlegible", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, "Noto Sans SC", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --surface: #171b22; --ink: #e6e9ef; --muted: #9aa3b3; --rule: #2a303a;
+    --accent: #93b0ff; --ex: #f3a25a; --ex-bg: #2b1d10; --gap: #ff8f84; --win: #5fd3a0;
+    --fig-dim: .9; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --surface: #171b22; --ink: #e6e9ef; --muted: #9aa3b3; --rule: #2a303a;
+  --accent: #93b0ff; --ex: #f3a25a; --ex-bg: #2b1d10; --gap: #ff8f84; --win: #5fd3a0;
+  --fig-dim: .9; color-scheme: dark;
+}
+/* tokens:end */
+
+* { box-sizing: border-box; }
+:root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.7 var(--f-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+img { max-width: 100%; }
+[hidden] { display: none !important; }
+a { color: var(--accent); text-underline-offset: 2px; }
+a:focus-visible, summary:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+
+.frame { max-width: 1040px; margin: 0 auto; }
+p, ul, ol, dl { max-width: 72ch; }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2.5rem, 7vw, 3.75rem); font-weight: 800; font-stretch: 115%; line-height: 1; letter-spacing: -.01em; }
+h2 { font-size: 1.5rem; font-weight: 700; line-height: 1.3; margin-bottom: .9rem; }
+h3 { font-size: 1.1rem; font-weight: 700; }
+.eyebrow { font: 500 .75rem/1.3 var(--f-mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 0 0 .4rem; }
+ul.tight { padding-left: 1.15rem; margin: .5rem 0; }
+ul.tight li + li { margin-top: .3rem; }
+b, strong { font-weight: 700; }
+.muted { color: var(--muted); }
+.ex { font-family: var(--f-mono); font-size: .86em; color: var(--ex); background: var(--ex-bg); padding: 0 .3em; border-radius: 3px; }
+.ex, code { overflow-wrap: anywhere; }  /* long commands and paths must not widen the page on a phone */
+span.gap { color: var(--gap); font-weight: 700; }
+span.win { color: var(--win); font-weight: 700; }
+.table-wrap { overflow-x: auto; }
+
+/* top bar */
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--rule); }
+.bar .frame { display: flex; align-items: center; gap: 1.25rem; padding-block: .6rem; }
+.crumb { font: 500 .8rem var(--f-mono); white-space: nowrap; color: var(--muted); }
+.crumb a { color: var(--ink); text-decoration: none; }
+.jump { display: flex; gap: 1rem; overflow-x: auto; scrollbar-width: none; font-size: .88rem; min-width: 0; }
+.jump a { color: var(--muted); text-decoration: none; white-space: nowrap; }
+.jump a:hover { color: var(--accent); }
+
+/* header */
+.head { padding-block: 2.5rem 1.75rem; display: grid; gap: .6rem; }
+.full-title { font-size: 1.2rem; line-height: 1.4; margin: 0; }
+.meta { color: var(--muted); margin: 0; font-size: .95rem; }
+.links { display: flex; flex-wrap: wrap; gap: .5rem; margin: .25rem 0 0; }
+.links a { font: 500 .82rem var(--f-mono); text-decoration: none; border: 1px solid var(--rule); background: var(--surface); padding: .25rem .6rem; border-radius: 4px; }
+.filed { margin: .35rem 0 0; font-size: .95rem; }
+
+section { padding-block: 2.25rem; border-top: 1px solid var(--rule); scroll-margin-top: 3.5rem; }
+
+/* TL;DR */
+.tldr dl { margin: 0; display: grid; }
+.tldr dl > div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 1rem; align-items: baseline; padding-block: .65rem; border-bottom: 1px dashed var(--rule); }
+.tldr dt { font: 500 .78rem var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tldr dd { margin: 0; font-size: 1.08rem; }
+
+/* problem, told on the running example */
+.setup { background: var(--ex-bg); border: 1px solid color-mix(in srgb, var(--ex) 35%, transparent); border-radius: 8px; padding: .9rem 1.1rem; max-width: none; }
+.setup .eyebrow, .ex-label { color: var(--ex); }
+.setup p { margin: .2rem 0 0; }
+table.grid { width: 100%; border-collapse: collapse; font-size: .93rem; margin: 1rem 0; }
+table.grid th, table.grid td { text-align: left; padding: .5rem .6rem; border-top: 1px solid var(--rule); vertical-align: top; }
+table.grid th { font: 500 .72rem var(--f-mono); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); border-top: 0; }
+#related { margin-top: 1.75rem; scroll-margin-top: 3.5rem; }
+/* fixed columns keep every page's table the same shape; on a phone it scrolls inside .table-wrap */
+table.related { table-layout: fixed; min-width: 720px; }
+table.related tr:first-child th:nth-child(1) { width: 22%; }
+table.related tr:first-child th:nth-child(2), table.related tr:first-child th:nth-child(3) { width: 24%; }
+table.related tr.group th { font: 700 .85rem var(--f-display); letter-spacing: .02em; text-transform: none; color: var(--accent); border-top: 1px solid var(--rule); padding-top: .9rem; }
+.note { font-size: .85rem; color: var(--muted); margin: -.4rem 0 0; }
+.crux { font-size: 1.05rem; margin: 1rem 0 0; }
+
+/* authors' figures */
+.paper-fig { margin: 1.25rem 0; }
+.paper-fig .mat { background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: .6rem; }
+.paper-fig img { display: block; width: auto; max-width: 100%; max-height: 80vh; margin: 0 auto; cursor: zoom-in; filter: brightness(var(--fig-dim)); }
+.paper-fig figcaption { font-size: .88rem; color: var(--muted); margin-top: .5rem; max-width: 80ch; }
+.paper-fig figcaption b { font-family: var(--f-mono); font-weight: 500; color: var(--ink); }
+/* project-page media: videos, and two or three of them side by side to compare */
+.paper-fig video { display: block; width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 4px; background: #000; }
+.media-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .6rem; }
+.media-row figure { margin: 0; }
+.media-row figcaption { font: 500 .8rem var(--f-mono); color: #3a4250; margin-top: .3rem; }
+ol.read { padding-left: 1.4rem; margin: .5rem 0 0; }
+ol.read li + li { margin-top: .3rem; }
+ol.read li::marker { font: 500 .85em var(--f-mono); color: var(--accent); }
+
+/* flowcharts (mermaid source in <pre>, drawn by the script at the end). A drawn chart shrinks to
+   fit the box, down to 70% of its natural width; beyond that its .flow-scroller scrolls sideways
+   and the box shows a right-edge fade plus a hint. */
+.flow { margin: 1.1rem 0; padding: .9rem; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; position: relative; }
+.flow-scroller { overflow-x: auto; }
+.flow svg { display: block; margin: 0 auto; height: auto; }
+/* Mermaid wraps a subgraph title longer than 200px onto a second line that the first node then covers;
+   keep the title on one line, centred, and let it show past its 200px box. */
+.flow .cluster-label foreignObject { overflow: visible; }
+.flow .cluster-label foreignObject > div { white-space: nowrap !important; max-width: none !important; width: max-content !important; position: relative; left: 50%; transform: translateX(-50%); }
+.flow .scroll-hint { display: none; margin: .4rem 0 0; font: 500 .72rem var(--f-mono); letter-spacing: .06em; color: var(--muted); }
+.flow.scrolls .scroll-hint { display: block; }
+.flow.scrolls::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 40px; pointer-events: none; background: linear-gradient(90deg, transparent, var(--surface)); transition: opacity .2s; }
+.flow.scrolls.at-end::after { opacity: 0; }
+.flow pre { margin: 0; font: .78rem/1.5 var(--f-mono); color: var(--muted); white-space: pre-wrap; }
+.flow .node.example rect, .flow .node.example polygon { fill: var(--ex-bg) !important; stroke: var(--ex) !important; stroke-dasharray: 5 3; }
+.flow .node.gap rect, .flow .node.gap polygon { stroke: var(--gap) !important; stroke-width: 2px !important; }
+.flow .node.win rect, .flow .node.win polygon { stroke: var(--win) !important; stroke-width: 2px !important; }
+.flow a { cursor: pointer; }
+.flow-hint { font-size: .85rem; color: var(--muted); margin: -.4rem 0 0; }
+
+/* level 3: one block per stage */
+.l3-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem; }
+button.ghost { font: 500 .8rem var(--f-mono); color: var(--accent); background: none; border: 1px solid var(--rule); border-radius: 4px; padding: .3rem .7rem; cursor: pointer; }
+details.stage { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; scroll-margin-top: 3.5rem; }
+details.stage + details.stage { margin-top: .75rem; }
+details.stage > summary { list-style: none; cursor: pointer; padding: .9rem 1rem; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .2rem .9rem; align-items: baseline; }
+details.stage > summary::-webkit-details-marker { display: none; }
+details.stage > summary::after { content: "+"; font: 500 1.1rem var(--f-mono); color: var(--muted); grid-column: 3; grid-row: 1; }
+details.stage[open] > summary::after { content: "\2212"; }
+.stage-n { font: 500 .78rem var(--f-mono); color: var(--accent); text-transform: uppercase; letter-spacing: .07em; }
+.stage-name { font-family: var(--f-display); font-weight: 700; font-size: 1.08rem; }
+.stage-io { grid-column: 2; font-size: .9rem; color: var(--muted); }
+.stage-body { padding: 0 1rem 1.1rem; border-top: 1px dashed var(--rule); }
+.on-example { background: var(--ex-bg); border-radius: 6px; padding: .75rem 1rem; margin-top: 1rem; }
+.on-example p { margin: .25rem 0 0; }
+details.recap { margin-top: 1.25rem; }
+details.recap > summary { cursor: pointer; font-size: .92rem; color: var(--muted); }
+
+/* results: one block per experiment, the authors' table first */
+.exp { margin-top: 1.75rem; }
+.exp + .exp { padding-top: 1.75rem; border-top: 1px dashed var(--rule); }
+.exp-n { font: 500 .85rem var(--f-mono); color: var(--accent); margin-right: .5rem; }
+.exp-src { font: 400 .8rem var(--f-mono); color: var(--muted); margin-left: .5rem; }
+dl.exp-notes { margin: 0; display: grid; }
+dl.exp-notes > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 1rem; align-items: baseline; padding-block: .55rem; border-bottom: 1px dashed var(--rule); }
+dl.exp-notes dt { font: 500 .8rem var(--f-mono); color: var(--muted); }
+dl.exp-notes dd { margin: 0; }
+dl.exp-notes ul.tight { margin: 0; }
+
+footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 3rem; font-size: .85rem; color: var(--muted); }
+
+.lightbox { position: fixed; inset: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 92%, transparent); display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); cursor: zoom-out; }
+.lightbox img { max-height: 100%; background: var(--paper); padding: .5rem; border-radius: 6px; }
+
+@media (max-width: 560px) {
+  .tldr dl > div, dl.exp-notes > div { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
+  .crumb .proj { display: none; }
+}
+</style>
+<script type="application/json" id="agent-context">{
+ "about": "Hidden from readers: the facts an agent needs to answer questions about this page and to change it. Written by the paper-explain skill's build_index.py.",
+ "page": "2026-12-14-PhysiCalWorld",
+ "open": "#2026-12-14-PhysiCalWorld after the library artifact's link opens this page directly",
+ "project": "Agent-centric-real-to-sim",
+ "tldr": "先在新场景里随便推几下，把这 12 帧交互压成 1 个 token 交给 world model，它就按这个场景真实的物理（重心、阻尼、摩擦）去预测和规划；训练不用物理标签，测试不用微调。",
+ "paper": {
+  "title": "PhysiCalWorld: In-Context Physics Calibration for World Models",
+  "venue": "arXiv 2026",
+  "date": "2026-10-21",
+  "source": "https://arxiv.org/abs/2610.30125",
+  "pdf": "https://arxiv.org/pdf/2610.30125v1",
+  "links": {
+   "arXiv": "https://arxiv.org/abs/2610.30125",
+   "PDF": "https://arxiv.org/pdf/2610.30125v1",
+   "Project page": "https://physical-world.github.io/",
+   "Code": "https://github.com/physical-world/physical-world-release"
+  }
+ },
+ "sections": [
+  "tldr",
+  "problem",
+  "l1",
+  "l2",
+  "l3",
+  "results",
+  "limits",
+  "for-you"
+ ],
+ "library": {
+  "repo": "https://github.com/EricWang12/all_papers",
+  "page_file": "https://github.com/EricWang12/all_papers/blob/main/Agent-centric-real-to-sim/artifact/2026-12-14-PhysiCalWorld.html",
+  "figures": "https://github.com/EricWang12/all_papers/tree/main/Agent-centric-real-to-sim/artifact/2026-12-14-PhysiCalWorld",
+  "profile": "https://github.com/EricWang12/all_papers/blob/main/preferences.md",
+  "pdf_note": "The PDF is not in the repo (too large): fetch paper.pdf."
+ },
+ "answering": "Answer from the paper itself (paper.pdf), not only from this page; name the figure, table or section a number comes from, and say so when the paper does not report something. The reader's profile (library.profile) says how they like answers.",
+ "changing": "To change the page, edit library.page_file in the repo and republish it to this artifact, with the paper-explain skill (https://github.com/EricWang12/zw-claude-skills/tree/main/plugins/paper-explain) when you can. A page changed only in this artifact is copied into the repo by the skill's next run, so it is not lost."
+}</script>
+</head>
+<body>
+
+<nav class="bar" aria-label="Page">
+  <div class="frame">
+    <span class="crumb"><a href="../../index.html">Library</a><span class="proj"> / Agent-centric-real-to-sim</span></span>
+    <div class="jump">
+      <a href="#tldr">TL;DR</a><a href="#problem">Problem</a><a href="#related">Related work</a><a href="#l1">Big picture</a>
+      <a href="#l2">Stages</a><a href="#l3">Details</a><a href="#physics-check">物理在哪验证</a><a href="#results">Results</a>
+      <a href="#limits">Limits</a><a href="#for-you">For you</a>
+    </div>
+  </div>
+</nav>
+
+<main class="frame">
+
+<header class="head">
+  <p class="eyebrow">Agent-centric-real-to-sim · 归档于 2026-12-14</p>
+  <h1>PhysiCal<wbr>World</h1>
+  <p class="full-title">PhysiCalWorld: In-Context Physics Calibration for World Models</p>
+  <p class="meta">Yunhao Luo, Wentao He, Yinpei Dai, Hyelin Nam, Hongze Fu, Joyce Chai et al. · University of Michigan · arXiv 2026-10-21</p>
+  <p class="links">
+    <a href="https://arxiv.org/abs/2610.30125">arXiv</a><a href="https://arxiv.org/pdf/2610.30125v1">PDF</a>
+    <a href="https://physical-world.github.io/">Project page</a><a href="https://github.com/physical-world/physical-world-release">Code</a>
+  </p>
+  <p class="filed">归档到 <b>Agent-centric real-to-sim</b>：用测试场景里的一段真实交互，把 world model 标定到这个场景的物理，是"把真实场景变成可预测的模型"的学习版；全部实验在模拟器里，也贴近 Sim-robot-learning。</p>
+</header>
+
+<section id="tldr" class="tldr">
+  <p class="eyebrow">TL;DR</p>
+  <dl>
+    <div><dt>一句话</dt><dd>先在新场景里随便推几下，把这 12 帧交互压成 1 个 token 交给 world model，它就按这个场景真实的物理（重心、阻尼、摩擦）去预测和规划；训练不用物理标签，测试不用微调。</dd></div>
+    <div><dt>流程</dt><dd><code>新场景 + 12 帧探索交互（随机动作或通用 policy）</code> → <code>context encoder 压缩（只用预测 loss 训练，数据按物理配置分组）</code> → <code>z_phy：64 个数，编码一次 2.3 ms</code> → <code>world model 每步多读这 1 个 token，rollout 和 CEM 规划都复用它</code></dd></div>
+    <div><dt>Problem</dt><dd>只看最近几帧的 world model（DINO-WM）分不清外观一样、物理不同的场景：T 块重心变了，它照训练集的"平均"去猜，推几步就漂（Push-T IoU 51.5）。把交互帧原样塞进去准一些，但规划慢 10 倍（323 s vs 33 s）；先估物理参数，又要真值标签。</dd></div>
+    <div><dt>Idea</dt><dd>一个场景的物理差异只需几个数就能描述，所以把交互压成 1 个 token，只按"预测准不准"来学它。例：推 T 块 12 帧 → token 记下"重心偏在哪" → 同样的推法下，预测的 T 块按真实方向转 → CEM 用它挑出能把 T 推到目标的动作。</dd></div>
+    <div><dt>Result</dt><dd>4 个模拟环境、各 15 个没见过的物理配置，在 DINO-WM 上：Push-T rollout IoU 51.5 → 65.1、规划成功率 53.3% → 62.7%；FetchSlide（质量、摩擦、空气阻力同时变）规划 26.7% → 56.0%；规划耗时 32.67 s，DINO-WM 32.66 s（原样塞 clip：323 s）。代价：训练数据要按物理配置分组，Push-T 训练 41 h vs 37 h；给真值参数的 oracle 在 Reacher、BeerPong、FetchSlide 的规划仍更高；只在模拟器里测过。</dd></div>
+  </dl>
+</section>
+
+<section id="problem">
+  <p class="eyebrow">Problem</p>
+  <h2>外观一样、物理不同：只看画面的 world model 只能猜平均，推几步就漂</h2>
+  <div class="setup">
+    <p class="eyebrow">Running example · 后面每个 stage 都跟着它走</p>
+    <p><b>Push-T，重心藏起来了</b>：输入 = 一张 <span class="ex">224×224</span> 起始图（蓝点是 pusher、灰色 T 块、绿色目标）+ 接下来 <span class="ex">20 步</span>推法（每步 0.5 s = 5 个 pusher 目标点，共 10 s）。T 块的重心 (CoM) 每个场景不同，图上看不出来。→ 想要：预测这 10 步里 T 块怎么移动、怎么转；再用这个预测规划推法，把 T 推到目标（位置误差 <span class="ex">&lt; 20 px</span>、角度 <span class="ex">&lt; 20°</span>）。</p>
+  </div>
+  <figure class="paper-fig">
+    <div class="mat"><video src="2026-12-14-PhysiCalWorld/web-pusht-envs.mp4" autoplay muted loop playsinline controls></video></div>
+    <figcaption><b>项目页</b> <a href="https://physical-world.github.io/">Benchmark Environments</a>：最左是模型看到的起始图；右边 3 格是同一推法、3 个不同重心（紫色菱形只为可视化，模型看不到）→ T 块转向完全不同。</figcaption>
+  </figure>
+  <div class="flow"><pre>
+flowchart LR
+  IN["<b>测试场景</b><br/><span class='ex'>Push-T，CoM 未知</span><br/><span class='ex'>起始图 + 20 步推法</span>"]
+  IN --> A1["<b>DINO-WM</b><br/>只看最近 3 帧"]
+  A1 --> AX["看不出重心<br/>按平均去猜<br/><span class='ex'>IoU 51.5 · SR 53.3%</span>"]:::gap
+  IN --> B1["<b>+ Long History</b><br/>看最近 15 帧"]
+  B1 --> BX["历史里没有<br/>新的真实接触<br/><span class='ex'>IoU 55.9 · SR 54.7%</span>"]:::gap
+  IN --> C1["<b>+ Context Prefix</b><br/>12 帧原样拼进输入"]
+  C1 --> CX["准一些，但慢<br/><span class='ex'>IoU 61.4 · 规划 323 s</span>"]:::gap
+  IN --> D1["<b>+ Estimated Physics†</b><br/>先回归出 CoM 数值"]
+  D1 --> DX["训练要 CoM 真值<br/><span class='ex'>IoU 59.0 · SR 57.3%</span>"]:::gap
+  IN --> E1["<b>+ PhysiCal</b><br/>12 帧压成 1 个 token"]:::win
+  E1 --> EX["准，且不慢<br/><span class='ex'>IoU 65.1 · 规划 32.7 s</span>"]:::win
+  </pre></div>
+  <figure class="paper-fig">
+    <div class="mat media-row">
+      <figure><video src="2026-12-14-PhysiCalWorld/web-pusht-ol-dino.mp4" autoplay muted loop playsinline controls></video><figcaption>DINO-WM</figcaption></figure>
+      <figure><video src="2026-12-14-PhysiCalWorld/web-pusht-ol-longhist.mp4" autoplay muted loop playsinline controls></video><figcaption>+ Long History</figcaption></figure>
+      <figure><video src="2026-12-14-PhysiCalWorld/web-pusht-ol-prefix.mp4" autoplay muted loop playsinline controls></video><figcaption>+ Context Prefix</figcaption></figure>
+      <figure><video src="2026-12-14-PhysiCalWorld/web-pusht-ol-estphys.mp4" autoplay muted loop playsinline controls></video><figcaption>+ Estimated Physics†</figcaption></figure>
+      <figure><video src="2026-12-14-PhysiCalWorld/web-pusht-ol-gt.mp4" autoplay muted loop playsinline controls></video><figcaption>真实（模拟器）</figcaption></figure>
+    </div>
+    <figcaption><b>项目页</b> <a href="https://physical-world.github.io/">Push-T · Open-loop rollout</a>，Example 1：同一起始图、同一推法。灰色 T = 模型预测，红色半透明 = 真实位置。前一半大家都贴着红色；后一半 4 个 baseline 的 T 都和红色分开（PhysiCal 的同一例子见 <a href="#stage-3">Stage 3</a>）。数字是 Table 1 在 75 个测试 episode 上的平均。</figcaption>
+  </figure>
+  <p class="note">"历史里没有新的真实接触"是推断：Appendix C.4 说 rollout 从 3 帧真值开始，之后 Long History 用自己的预测补满 15 帧；论文只报告了数字。DINO-WM "按平均猜"是论文 §3.1 的说法；Estimated Physics 要真值标签见 Appendix A.1。† = 训练时用了物理真值。</p>
+  <p class="crux"><b>根本问题：</b>决定未来的物理量（重心、阻尼、摩擦）不在画面里，只在"推了之后怎么动"里。　<b>这篇的切入点：</b>在测试场景里先交互一小段，把它压成 1 个 token 喂给 world model；这个 token 只靠预测 loss 学，不用标签。</p>
+
+  <h3 id="related">Related work</h3>
+  <div class="table-wrap">
+    <table class="grid related">
+      <tr><th>相关工作</th><th>解决什么</th><th>怎么解决</th><th>和本文的区别</th></tr>
+      <tr class="group"><th colspan="4">同一问题 · 别的解法</th></tr>
+      <tr><td><b>只看画面的 latent world model</b><br><span class="muted">DINO-WM, LeWM, TS-WM</span></td><td>从图像预测未来、做视觉规划</td><td>当前帧 + 2 帧历史 → 预测下一帧 latent</td><td>不知道本场景的物理 → 本文在它们身上加 1 个 token，结构不变（本文的 backbone）</td></tr>
+      <tr><td><b>System identification</b><br><span class="muted">Galileo (Wu 2015), UP-OSI (Yu 2017), RMA (Kumar 2021)；本文的 Estimated Physics†</span></td><td>从交互里推出物理参数</td><td>预先选定参数或方程，用真值训练估计器</td><td>要知道哪些参数要紧、要能测到真值 → 本文不命名参数，只按场景分组</td></tr>
+      <tr><td><b>带 context 的 world model</b><br><span class="muted">SyncWorld (Yang 2026)；本文的 Context Prefix</span></td><td>让 world model 适应新视角、新机器人</td><td>把原始 context 帧拼在输入前面</td><td>序列长、注意力代价平方增长 → 本文压成 64 维 token，专门针对物理</td></tr>
+      <tr><td><b>Physics-aware video generation</b><br><span class="muted">PhysGen, PhysDreamer, NewtonGen, PISA, VideoREPA</span></td><td>让生成的视频更符合物理</td><td>显式方程、外接模拟器，或通用物理先验</td><td>学的是"一般物理"，分不出这一个物体 → 本文从这个场景自己的交互里标定</td></tr>
+      <tr class="group"><th colspan="4">相似做法 · 别的问题</th></tr>
+      <tr><td><b>In-context policy adaptation</b><br><span class="muted">Locoformer, Dynamics as Prompts, ICRT, MimicDroid</span></td><td>让 policy 适应新动力学或新任务</td><td>把执行历史或示范当 context 输入 policy</td><td>context 用来出动作 → 本文用 context 预测未来，再交给规划器</td></tr>
+    </table>
+  </div>
+  <p class="note">来源：论文 §2 Related Work，§1、§3.2 的对比和 §4、Appendix A.1 的 baseline 说明；未另行检索。</p>
+</section>
+
+<section id="l1">
+  <p class="eyebrow">Level 1 · Big picture</p>
+  <h2>先在测试场景里推几下，把看不见的物理压成 1 个 token，world model 带着它预测</h2>
+  <figure class="paper-fig">
+    <div class="mat"><img src="2026-12-14-PhysiCalWorld/fig1.jpg" alt="机器人和测试环境交互，存下 context sequence，作为 prompt 交给冻结的 world model，再预测未来"></div>
+    <figcaption><b>Fig. 1</b>（作者原图）In-Context Physics Calibration：先交互、存下序列，再拿它当 prompt 标定 world model。</figcaption>
+  </figure>
+  <p class="eyebrow">怎么读这张图</p>
+  <ol class="read">
+    <li><b>左上灰框 In-Context Physics Calibration：</b>机器人（embodied agent）和 Test Env 之间的绿色双箭头 = 在测试场景里交互；"add" 进数据库图标 = 存下画面-动作序列（context sequence）。例：一个 policy 推 T 块 12 帧。</li>
+    <li><b>"prompt" 箭头：</b>这段序列作为 prompt 交给 World Model，像给 LLM 一段 in-context 示例。</li>
+    <li><b>World Model 上的雪花：</b>测试时权重冻结，不做微调。</li>
+    <li><b>observation + actions → future prediction：</b>平常的 action-conditioned 预测，只多了 prompt。例：起始图 + 20 步推法 → 20 帧未来。</li>
+  </ol>
+  <div class="flow"><pre>
+flowchart LR
+  I["<b>测试场景 + 推 12 帧</b><br/><span class='ex'>CoM 未知的 T 块</span>"] --> M["<b>压成 1 个 token</b><br/><span class='ex'>z_phy：64 个数</span>"]:::win
+  M --> O["<b>带 token 预测、规划</b><br/><span class='ex'>T 按真实重心转</span>"]
+  </pre></div>
+</section>
+
+<section id="l2">
+  <p class="eyebrow">Level 2 · Stages</p>
+  <h2>4 个 stage，外加一个不用标签的训练</h2>
+  <figure class="paper-fig">
+    <div class="mat"><img src="2026-12-14-PhysiCalWorld/fig2.jpg" alt="(a) 未标定的 world model 同一动作有多种未来；(b) 探索动作和画面经 g_phi 压成 z_phy，再和当前画面、动作一起进 future predictor"></div>
+    <figcaption><b>Fig. 2</b>（作者原图）Method Overview：(a) 没标定时同一动作有多种可能未来；(b) PhysiCalWorld 的做法。</figcaption>
+  </figure>
+  <p class="eyebrow">图里的符号</p>
+  <div class="table-wrap">
+    <table class="grid">
+      <tr><th>符号</th><th>白话</th><th>在 Push-T 例子里</th></tr>
+      <tr><td>𝒯</td><td>测试场景（test scene），它的物理没人告诉模型</td><td>某个没见过的重心位置的 T 块</td></tr>
+      <tr><td>a<sup>c</sup><sub>1:T<sub>c</sub></sub></td><td>探索动作，共 T<sub>c</sub> 步</td><td>PPO policy 推 T 的 12 个动作，每个是 5 个 2D 目标点（10 个数）</td></tr>
+      <tr><td>o<sup>c</sup><sub>1:T<sub>c</sub></sub></td><td>探索时看到的画面（In-Context Obs）</td><td>12 张 224×224 图</td></tr>
+      <tr><td>g<sub>φ</sub></td><td>context encoder，把交互压成 token；φ 是它的权重</td><td>ResNet keypoints + 4 层 Transformer</td></tr>
+      <tr><td>z<sub>phy</sub></td><td>physics descriptor token</td><td>64 个数</td></tr>
+      <tr><td>f<sub>θ</sub></td><td>future predictor，world model 里预测下一步的部分；θ 是它的权重</td><td>6 层 causal Transformer</td></tr>
+      <tr><td>o<sub>t</sub>, a<sub>t</sub></td><td>当前画面、当前这一步的动作</td><td>起始图；第 1 步推法</td></tr>
+      <tr><td>ô<sub>t+1</sub> / o<sub>t+1</sub></td><td>预测的下一帧 / 真实的下一帧</td><td>0.5 s 后的 T 块</td></tr>
+    </table>
+  </div>
+  <p class="eyebrow">怎么读这张图</p>
+  <ol class="read">
+    <li><b>(a) Uncalibrated World Model Imagining：</b>Test Scene 和 Actions 进 World Model，下面"Physical Dynamics ❓"里三张图的 T 落在不同位置 = 只看画面，同样动作有多种可能未来（Various Possible Future States Under the Same Actions）。</li>
+    <li><b>(b) 左列，从上到下：</b>探索动作（Exploratory Actions a<sup>c</sup>）在测试场景 𝒯 里执行，望远镜 = 看到的探索画面（In-Context Obs o<sup>c</sup>）。→ <a href="#stage-1">Stage 1</a></li>
+    <li><b>竖条 g<sub>φ</sub> → 红色小块 z<sub>phy</sub>：</b>动作和画面一起被压成一个 token。→ <a href="#stage-2">Stage 2</a></li>
+    <li><b>Future Predictor f<sub>θ</sub>：</b>同时读 z<sub>phy</sub>、当前画面（Current Obs o<sub>t</sub>）和动作（Action a<sub>t</sub>），输出 Prediction ô<sub>t+1</sub>；右侧和 Ground-Truth o<sub>t+1</sub> 对上 = Matched Dynamics。→ <a href="#stage-3">Stage 3</a>、<a href="#stage-4">4</a></li>
+  </ol>
+  <div class="flow"><pre>
+flowchart TD
+  S1["<b>1 · 推一推</b><br/><span class='ex'>12 帧探索 clip</span>"] --> S2["<b>2 · 压成 token</b><br/><span class='ex'>z_phy：64 个数，2.3 ms</span>"]:::win
+  S2 --> S3["<b>3 · 带 token 预测</b><br/><span class='ex'>20 步 rollout</span>"]
+  S3 --> S4["<b>4 · 带 token 规划</b><br/><span class='ex'>CEM 300 条 × 30 轮</span>"]
+  TR["<b>训练 · 只按场景分组</b><br/><span class='ex'>135 组 CoM，无标签</span>"]:::win -.-> S2
+  TR -.-> S3
+  click S1 href "#stage-1"
+  click S2 href "#stage-2"
+  click S3 href "#stage-3"
+  click S4 href "#stage-4"
+  click TR href "#stage-all"
+  </pre></div>
+  <p class="flow-hint">点击 stage 展开 Level 3 细节；token 怎么在没有物理标签的情况下学出来，见 <a href="#stage-all">训练</a>。</p>
+</section>
+
+<section id="l3">
+  <div class="l3-head">
+    <div><p class="eyebrow">Level 3 · Details</p><h2>每个 stage 的细节</h2></div>
+    <button type="button" class="ghost" id="expand-all">全部展开</button>
+  </div>
+
+  <details class="stage" id="stage-1">
+    <summary>
+      <span class="stage-n">Stage 1</span>
+      <span class="stage-name">推一推：收集交互 clip</span>
+      <span class="stage-io">测试场景 → 12 帧画面 + 12 个动作（C<sub>eval</sub>）</span>
+    </summary>
+    <div class="stage-body">
+      <ul class="tight">
+        <li><b>Why：</b>一张图看不出重心；只有接触之后 T 怎么转，才把它暴露出来。</li>
+        <li><b>长度：</b>T<sub>c</sub> = 12 帧，按 world model 的步长取（Push-T 一帧隔 5 个控制步 = 0.5 s，12 帧约 6 s）。</li>
+        <li><b>动作：</b>随机，或不看任务的通用 policy；必须有接触和运动，"没碰到就看不出物理"（§3.3）。</li>
+        <li><b>各环境：</b>Push-T 用不知道 CoM 的 PPO policy（随机推很少碰到 T，B.1）；Reacher、BeerPong、FetchSlide 用随机动作；BeerPong、FetchSlide 从 episode 开头截，含抛球 / 击球；不足 12 帧就重复最后一帧。</li>
+        <li><b>来自另一段 episode：</b>clip 和要预测的那段不是同一条轨迹，只共享物理。</li>
+      </ul>
+      <figure class="paper-fig">
+        <div class="mat"><img src="2026-12-14-PhysiCalWorld/web-pusht-context.png" alt="Push-T 例子的 12 帧 context clip：蓝点推 T 块，T 块被推着转动"></div>
+        <figcaption><b>项目页</b> <a href="https://physical-world.github.io/">Push-T · Show context</a>：上面 Problem 里那组视频用的 context clip C<sub>eval</sub>（12 帧）。</figcaption>
+      </figure>
+      <div class="on-example">
+        <p class="eyebrow ex-label">Running example 在这一步</p>
+        <p>t = 0–3：蓝点从上方推 T 的横梁，T 绕着（看不见的）重心转向左下；t = 4–8：蓝点绕到左侧和下方继续推，T 翻到绿色目标下方；t = 9–11：T 被推回目标附近。这 12 帧 + 12 个动作就是 C<sub>eval</sub>。</p>
+      </div>
+    </div>
+  </details>
+
+  <details class="stage" id="stage-2">
+    <summary>
+      <span class="stage-n">Stage 2</span>
+      <span class="stage-name">压成 physics descriptor token</span>
+      <span class="stage-io">C<sub>eval</sub> → z<sub>phy</sub>（64 个数）</span>
+    </summary>
+    <div class="stage-body">
+      <ul class="tight">
+        <li><b>Why：</b>原样喂 12 帧要多 2,352 个 patch token（12 × 196），注意力代价平方增长；物理差异本来只需几个数。</li>
+        <li><b>每帧画面：</b>ResNet + spatial softmax → 64 个 2D keypoints → 128 维特征。</li>
+        <li><b>每个动作：</b>一层 linear → 10 维；Push-T 另把 pusher 位置、速度 (x, y, v<sub>x</sub>, v<sub>y</sub>) 编成 10 维。</li>
+        <li><b>拼接：</b>每一步拼成一个 512 维 transition token，共 12 个。</li>
+        <li><b>汇总：</b>4 层 Transformer（8 heads）读这 12 个 token，外加一个可学的 query token z<sub>cls</sub>；取 z<sub>cls</sub> 位置的输出过 MLP → z<sub>phy</sub>（64 维）。</li>
+        <li><b>只算一次：</b>2.30 ms（Table A9）；场景物理不变就一直复用。</li>
+      </ul>
+      <div class="flow"><pre>
+flowchart LR
+  f["<b>12 帧画面</b><br/><span class='ex'>ResNet →</span><br/><span class='ex'>64 keypoints</span>"] --> t["<b>每步 1 个 token</b><br/><span class='ex'>512 维 × 12</span>"]
+  a["<b>12 个动作</b><br/><span class='ex'>linear → 10 维</span>"] --> t
+  t --> z["<b>Transformer + z_cls</b><br/><span class='ex'>→ z_phy：64 个数</span>"]:::win
+      </pre></div>
+      <div class="on-example">
+        <p class="eyebrow ex-label">Running example 在这一步</p>
+        <p>上面那 12 帧 + 12 个推法 → 64 个数。它没被告诉"重心"这个概念，但 <a href="#exp-7">E7</a> 显示：同一个重心的不同 clip 得到的 token 相似度 0.87–1.00，重心挨着的两处 0.79–0.99。</p>
+      </div>
+    </div>
+  </details>
+
+  <details class="stage" id="stage-3">
+    <summary>
+      <span class="stage-n">Stage 3</span>
+      <span class="stage-name">带 token 预测（open-loop rollout）</span>
+      <span class="stage-io">起始图 + 动作序列 + z<sub>phy</sub> → 未来每一步的 latent</span>
+    </summary>
+    <div class="stage-body">
+      <ul class="tight">
+        <li><b>Backbone（DINO-WM）：</b>冻结的 DINOv2 ViT-S/14 把每帧编码成 196 个 patch × 384 维；f<sub>θ</sub> 是 6 层 causal Transformer，看最近 K = 3 帧和动作，预测下一帧的 latent。</li>
+        <li><b>token 怎么接：</b>z<sub>phy</sub> 复制到每个 patch、每个时间步，按通道拼上去。LeWM 上则拼到每步 192 维 latent 后面（<a href="#exp-3">E3</a>）。</li>
+        <li><b>自回归：</b>预测的 latent 喂回去当输入，一直滚 20 步；中间不看真实画面。</li>
+        <li><b>测试不改权重：</b>换场景只换 clip，f<sub>θ</sub> 和 g<sub>φ</sub> 不动。</li>
+        <li><b>decoder 只为看：</b>轻量卷积 decoder 把 latent 变回图像，用来算 PSNR 等指标；规划全在 latent 里。</li>
+        <li><b>代价：</b>5 步 rollout 16.03 ms，DINO-WM 13.78 ms（Table A9）。</li>
+      </ul>
+      <div class="flow"><pre>
+flowchart LR
+  h["<b>最近 3 帧 + 动作</b><br/><span class='ex'>196 patch × 384</span>"] --> f["<b>f_θ</b><br/><span class='ex'>6 层 causal</span>"]
+  z["<b>z_phy</b><br/><span class='ex'>拼到每个 patch</span>"]:::win --> f
+  f --> o["<b>下一帧 latent</b><br/><span class='ex'>喂回去，滚 20 步</span>"]
+      </pre></div>
+      <figure class="paper-fig">
+        <div class="mat media-row">
+          <figure><video src="2026-12-14-PhysiCalWorld/web-pusht-ol-dino.mp4" autoplay muted loop playsinline controls></video><figcaption>DINO-WM</figcaption></figure>
+          <figure><video src="2026-12-14-PhysiCalWorld/web-pusht-ol-ours.mp4" autoplay muted loop playsinline controls></video><figcaption>DINO-WM + PhysiCal</figcaption></figure>
+          <figure><video src="2026-12-14-PhysiCalWorld/web-pusht-ol-gt.mp4" autoplay muted loop playsinline controls></video><figcaption>真实（模拟器）</figcaption></figure>
+        </div>
+        <figcaption><b>项目页</b> <a href="https://physical-world.github.io/">Push-T · Open-loop rollout</a>，Example 1：灰色 T = 预测，红色半透明 = 真实位置。第 10 步起左边 DINO-WM 的 T 离开红色；中间 PhysiCal 途中略有偏差，但一直盖着红色。</figcaption>
+      </figure>
+      <div class="on-example">
+        <p class="eyebrow ex-label">Running example 在这一步</p>
+        <p>起始图 + 20 步推法 + Stage 2 的 64 个数 → 20 帧预测。前 9 步两者都对；第 10 步起 DINO-WM 的 T 停在目标附近，真实的 T 已被推向左下；PhysiCal 的 T 一路跟着真实位置，只在第 11–13 步略有偏差。</p>
+      </div>
+    </div>
+  </details>
+
+  <details class="stage" id="stage-4">
+    <summary>
+      <span class="stage-n">Stage 4</span>
+      <span class="stage-name">带 token 规划（CEM）</span>
+      <span class="stage-io">当前图 + 目标图 + z<sub>phy</sub> → 25 个控制步的推法，在模拟器里执行</span>
+    </summary>
+    <div class="stage-body">
+      <ul class="tight">
+        <li><b>打分：</b>当前图和目标图都编码成 latent；一条候选推法的分数 = 它滚出来的最后一帧 latent 离目标 latent 多远（平方误差）。</li>
+        <li><b>CEM：</b>从高斯分布采 300 条候选（每条 5 个模型步 = 25 个控制步）→ 各自 rollout 打分 → 留最好的 30 条 → 用它们重算均值 μ 和方差 σ → 共 30 轮 → 执行 μ。</li>
+        <li><b>复用 token：</b>300 × 30 = 9,000 条 rollout 都用同一个 z<sub>phy</sub>，所以规划 32.67 s，和 DINO-WM 的 32.66 s 一样；Context Prefix 要 323.09 s。</li>
+        <li><b>BeerPong、FetchSlide：</b>只规划一次抛 / 击，CEM 用 64 条 × 8 条 elite × 8 轮。</li>
+        <li><b>MPC 版：</b>没成功就从新画面再规划，最多 2 次（25 / 50 / 75 控制步，Table A7）。</li>
+      </ul>
+      <div class="flow"><pre>
+flowchart TD
+  s["<b>采 300 条推法</b><br/><span class='ex'>每条 25 个控制步</span>"] --> r["<b>各自 rollout</b><br/><span class='ex'>同一个 z_phy</span>"]
+  r --> c["<b>打分</b><br/><span class='ex'>末帧离目标多远</span>"]
+  c --> e["<b>留最好 30 条</b><br/><span class='ex'>重算 μ、σ</span>"]
+  e -->|"共 30 轮"| s
+  e --> x["<b>执行 μ</b><br/><span class='ex'>在模拟器里推</span>"]
+      </pre></div>
+      <figure class="paper-fig">
+        <div class="mat media-row">
+          <figure><video src="2026-12-14-PhysiCalWorld/web-pusht-plan-dino-wm.mp4" autoplay muted loop playsinline controls></video><figcaption>DINO-WM · 想象</figcaption></figure>
+          <figure><video src="2026-12-14-PhysiCalWorld/web-pusht-plan-dino-exec.mp4" autoplay muted loop playsinline controls></video><figcaption>DINO-WM · 实际执行</figcaption></figure>
+        </div>
+        <div class="mat media-row">
+          <figure><video src="2026-12-14-PhysiCalWorld/web-pusht-plan-ours-wm.mp4" autoplay muted loop playsinline controls></video><figcaption>PhysiCal · 想象</figcaption></figure>
+          <figure><video src="2026-12-14-PhysiCalWorld/web-pusht-plan-ours-exec.mp4" autoplay muted loop playsinline controls></video><figcaption>PhysiCal · 实际执行</figcaption></figure>
+        </div>
+        <figcaption><b>项目页</b> <a href="https://physical-world.github.io/">Push-T · Visual Planning Videos</a>（另一个 Push-T 测试场景）：红色半透明 = 目标位置。DINO-WM 想象中 T 一直在目标附近，执行时 T 却被推到左上，最后回到目标附近但没对准；PhysiCal 的想象和执行几乎一样，T 停在目标上。</figcaption>
+      </figure>
+      <div class="on-example">
+        <p class="eyebrow ex-label">Running example 在这一步</p>
+        <p>起始图 + 目标图 + Stage 2 的 token → 9,000 次"想象"挑出一段 25 步推法 → 在模拟器里执行 → 位置误差 &lt; 20 px 且角度 &lt; 20° 才算成功。75 个这样的任务里，DINO-WM 成功 53.3%，加 token 后 62.7%。</p>
+      </div>
+    </div>
+  </details>
+
+  <details class="stage" id="stage-all">
+    <summary>
+      <span class="stage-n">训练</span>
+      <span class="stage-name">不用物理标签：只按"哪些 episode 物理相同"分组</span>
+      <span class="stage-io">按物理配置分组的数据 → 一起训好的 g<sub>φ</sub> 和 f<sub>θ</sub></span>
+    </summary>
+    <div class="stage-body">
+      <ul class="tight">
+        <li><b>数据：</b>Push-T 150 个 CoM 配置（135 训练 / 15 测试），每个 101 条 episode，共 15,150 条；用 PPO policy 加不同强度的高斯噪声采集。</li>
+        <li><b>每个训练样本：</b>选一组 G<sub>j</sub>（同一个 CoM）→ 从 episode A 取一段要预测的 (o<sub>t</sub>, a<sub>t</sub>, o<sub>t+1</sub>) → 从同组另一条 episode B 取 12 帧 clip → g<sub>φ</sub> 得 z<sub>phy</sub> → f<sub>θ</sub> 预测下一帧 latent。</li>
+        <li><b>loss 只有一个：</b>预测的 latent 和真实下一帧 latent 的平方误差；梯度同时更新 f<sub>θ</sub>、g<sub>φ</sub> 和动作编码器。</li>
+        <li><b>为什么取另一条 episode：</b>clip 里不能有目标段的未来；两条轨迹唯一共享的是物理，所以 token 只能学到物理才帮得上忙。</li>
+        <li><b>要的监督：</b>只是分组（"这些 episode 物理一样"），不用知道是哪个量、值是多少。</li>
+        <li><b>代价：</b>Push-T 10 epochs、4 × L40S：41 h，DINO-WM 37 h（Table A8）。</li>
+      </ul>
+      <div class="flow"><pre>
+flowchart TD
+  G["<b>同一组 G_j</b><br/><span class='ex'>同一个 CoM，101 条</span>"] --> A["<b>episode A</b><br/><span class='ex'>取 o_t, a_t, o_t+1</span>"]
+  G --> B["<b>episode B</b><br/><span class='ex'>取 12 帧 clip</span>"]
+  B --> Z["<b>g_φ</b><br/><span class='ex'>→ z_phy</span>"]
+  A --> P["<b>f_θ 预测</b><br/><span class='ex'>下一帧 latent</span>"]
+  Z --> P
+  P --> L["<b>平方误差</b><br/><span class='ex'>梯度回到 θ 和 φ</span>"]:::win
+      </pre></div>
+      <div class="on-example">
+        <p class="eyebrow ex-label">Running example 在这一步</p>
+        <p>测试时那个重心不在 135 个训练配置里。模型只学过"同组 clip 能帮预测"，测试时把没见过的重心的 clip 压成 token，照样用（Table 1 的 15 个测试 CoM）。</p>
+      </div>
+    </div>
+  </details>
+
+  <details class="stage" id="physics-check" open>
+    <summary>
+      <span class="stage-n">Q</span>
+      <span class="stage-name">物理在哪里验证？有没有在模拟器里回放？</span>
+      <span class="stage-io">模型本身不跑物理引擎；真值和规划的成败都来自模拟器</span>
+    </summary>
+    <div class="stage-body">
+      <ul class="tight">
+        <li><b>模型里没有物理引擎：</b>f<sub>θ</sub> 是预测 DINOv2 latent 的 Transformer，物理全靠学。</li>
+        <li><b>真值来自模拟器：</b>Push-T、DeepMind Control Suite 的 Reacher、Fancy Gym 的 BeerPong、Gymnasium Robotics 的 FetchSlide-v4；变的是重心、关节阻尼、桌面接触阻尼，以及质量 + 摩擦 + 空气密度。</li>
+        <li><b>open-loop：</b>同一组动作在模拟器里跑出真实帧，和模型的预测逐帧比 PSNR、SSIM、LPIPS、物体 mask IoU。</li>
+        <li><b>规划：</b>CEM 选出的动作真的在模拟器里执行，成败按模拟器的终态判。</li>
+        <li><b>没有的：</b>真机、真实视频；论文只在这 4 个 224×224 的模拟环境里测。</li>
+      </ul>
+    </div>
+  </details>
+
+  <details class="recap">
+    <summary>Recap：例子覆盖了论文的哪些 idea</summary>
+    <div class="table-wrap">
+      <table class="grid">
+        <tr><th>论文里的 idea</th><th>例子里在哪体现</th></tr>
+        <tr><td>物理歧义：外观一样、未来不同</td><td>Problem：同一推法、3 个重心，T 转向不同</td></tr>
+        <tr><td>先在测试场景里探索交互</td><td>Stage 1：PPO 推 T 12 帧</td></tr>
+        <tr><td>压成 1 个 token，不命名物理量</td><td>Stage 2：12 帧 → 64 个数</td></tr>
+        <tr><td>插件式条件化，测试不改权重</td><td>Stage 3：token 拼到 196 个 patch 上；LeWM 上同样做（E3）</td></tr>
+        <tr><td>编码一次、反复复用</td><td>Stage 4：9,000 条 CEM rollout 共用一个 token，规划不变慢（E4）</td></tr>
+        <tr><td>训练只靠分组、无标签</td><td>训练：135 组 CoM，clip 取自同组另一条 episode</td></tr>
+        <tr><td>token 自己排出物理结构</td><td>E7：重心挨着的两处 token 相似 0.79–0.99</td></tr>
+        <tr><td>多个物理量耦合</td><td>E2：例子换成 FetchSlide 击冰球，3 个量同时变</td></tr>
+        <tr><td>超出训练范围</td><td>E6：例子换成 Reacher，肩关节阻尼超过训练上限 0.020</td></tr>
+      </table>
+    </div>
+  </details>
+</section>
+
+<section id="results">
+  <p class="eyebrow">Results</p>
+  <h2>4 个模拟环境里，一个 token 让预测更准、规划多数更好，速度几乎不变；给真值参数的 oracle 多数时候仍更强</h2>
+  <p>顺序同论文 §4：<a href="#exp-1">E1</a> 单一物理量 → <a href="#exp-2">E2</a> 三个量耦合 → <a href="#exp-3">E3</a> 换 backbone → <a href="#exp-4">E4</a> 速度 → <a href="#exp-5">E5</a> 和 oracle 比 → <a href="#exp-6">E6</a> 超出训练范围 → <a href="#exp-7">E7</a> token 的结构。比的是预测精度、规划成功率和耗时。</p>
+  <figure class="paper-fig">
+    <div class="mat"><img src="2026-12-14-PhysiCalWorld/fig3.jpg" alt="四个环境：Push-T 变重心，Reacher 变关节阻尼，BeerPong 变接触阻尼，FetchSlide 变质量、摩擦和空气密度"></div>
+    <figcaption><b>Fig. 3</b>（作者原图）4 个环境。每组左上是起始图，另外 3 张是同一动作在不同物理下的结果：(a) Push-T 重心；(b) Reacher 两个关节阻尼 (j1, j2)；(c) BeerPong 桌面接触阻尼 d_c；(d) FetchSlide 质量 m、摩擦 μ、空气密度 ρ。</figcaption>
+  </figure>
+
+  <div class="exp" id="exp-1">
+    <h3><span class="exp-n">E1</span>只变一个物理量时，带 clip 能让预测和规划更准吗？<span class="exp-src">§4.1 · Table 1, 2, A7 · Fig. 4</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-14-PhysiCalWorld/tab1.jpg" alt="Table 1：Push-T 和 Reacher 的 PSNR、SSIM、LPIPS、IoU、SR"></div>
+      <figcaption><b>Table 1</b>（作者原图）Push-T（变重心）和 Reacher（变关节阻尼）。先看 IoU 和 SR(%) 两列，对比 DINO-WM 行和绿色 + PhysiCal 行。</figcaption>
+    </figure>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-14-PhysiCalWorld/tab2.jpg" alt="Table 2：BeerPong 和 FetchSlide"></div>
+      <figcaption><b>Table 2</b>（作者原图）左半 BeerPong 属于 E1，右半 FetchSlide 见 E2。LeWM* 在 BeerPong 是 TC-LeWM。</figcaption>
+    </figure>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-14-PhysiCalWorld/fig4.jpg" alt="Fig. 4：Push-T 和 BeerPong 的 open-loop rollout，四行分别是 DINO-WM、Context Prefix、PhysiCal、Ground Truth"></div>
+      <figcaption><b>Fig. 4</b>（作者原图）四行：DINO-WM、Context Prefix、PhysiCal、Ground Truth。品红 = 真实位置。(a) Push-T 最后两格只有 PhysiCal 的 T 盖住品红；(b) BeerPong 里 DINO-WM 和 Context Prefix 的球弹得太高（Fig. A5）。</figcaption>
+    </figure>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-14-PhysiCalWorld/tabA7.jpg" alt="Table A7：Push-T 和 Reacher 在 25、50、75 个控制步预算下的 MPC 成功率"></div>
+      <figcaption><b>Table A7</b>（作者原图）允许重规划（MPC），最多 25 / 50 / 75 个控制步的成功率。</figcaption>
+    </figure>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>预测都更准；规划在 Push-T 最好，在 Reacher、BeerPong 不是第一。</b>Push-T：IoU 51.5 → 65.1，SR 53.3% → 62.7%，不用标签的方法里最高。Reacher：IoU 32.6 → 51.0，SR 52.0% → 61.3%，但 Estimated Physics† 更高（51.5、69.3%），Context Prefix 的 SR 打平。BeerPong：IoU 27.7 → 46.3，SR 44.0% → 80.0%，Context Prefix 的 SR 82.7% 更高（论文解释：接触线索稀疏时，完整注意力更占优）。多给几次重规划（Table A7）：Push-T 62.7 / 66.7 / 68.0% 仍最高；Reacher 61.3 / 80.0 / 93.3%，被 Long History（56.0 / 92.0 / 96.0%）在 50、75 步超过。</dd></div>
+      <div><dt>在故事里</dt><dd>核心论点：一段交互 clip 就能把 world model 标定到本场景（问题 1）。</dd></div>
+      <div><dt>指标</dt><dd>Open-loop：只给第一帧和整段动作，模型自回归预测全部帧，算 PSNR、SSIM、LPIPS 和前景 mask IoU（Push-T 是 pusher + T，Reacher 是两节臂，BeerPong 是球）。SR：75 个规划任务的成功率；Push-T 位置 &lt; 20 px 且角度 &lt; 20°，Reacher 两个关节都 &lt; 10°，BeerPong 球落进杯子并留住。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight"><li>每环境 135 个物理配置训练，15 个没见过的配置测试，每配置 5 条 = 75 条 episode。</li><li>所有 baseline 用同样数据；Long History、Context Prefix 为对齐 GPU 小时少训 epoch（Push-T 5 vs 10，Table A8），可能吃亏。</li><li>Estimated Physics† 训练时用物理真值，不算同条件对比。</li><li>论文没报告训练 seed 数，表里没有误差条。</li></ul></dd></div>
+    </dl>
+  </div>
+
+  <div class="exp" id="exp-2">
+    <h3><span class="exp-n">E2</span>三个物理量同时变（FetchSlide），还能标定吗？<span class="exp-src">§4.2 · Table 2 · Fig. 5</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-14-PhysiCalWorld/fig5.jpg" alt="Fig. 5：FetchSlide 最后一帧，DINO-WM IoU 0.00，Context Prefix 0.50，PhysiCal 0.92"></div>
+      <figcaption><b>Fig. 5</b>（作者原图）同一击球动作后冰球停在哪：绿色 = 真实位置；IoU 0.00 → 0.50 → 0.92。表格见上面 Table 2 右半。</figcaption>
+    </figure>
+    <figure class="paper-fig">
+      <div class="mat media-row">
+        <figure><video src="2026-12-14-PhysiCalWorld/web-fetch-ol-dino.mp4" autoplay muted loop playsinline controls></video><figcaption>DINO-WM</figcaption></figure>
+        <figure><video src="2026-12-14-PhysiCalWorld/web-fetch-ol-ours.mp4" autoplay muted loop playsinline controls></video><figcaption>DINO-WM + PhysiCal</figcaption></figure>
+        <figure><video src="2026-12-14-PhysiCalWorld/web-fetch-ol-gt.mp4" autoplay muted loop playsinline controls></video><figcaption>真实（模拟器）</figcaption></figure>
+      </div>
+      <figcaption><b>项目页</b> <a href="https://physical-world.github.io/">FetchSlide · Open-loop rollout</a>：绿色 = 真实位置。红色 = 模型预测的冰球。DINO-WM 的冰球滑得比真实近（低估了运动），PhysiCal 和真实重合。</figcaption>
+    </figure>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>耦合的三个量也能一起标定，预测最准；规划仍输给用真值训练的估计器。</b>IoU 58.6 → 73.8（Context Prefix 71.5），SR 26.7% → 56.0%（Context Prefix 54.7%）；Estimated Physics† 的 SR 69.3% 更高。</dd></div>
+      <div><dt>在故事里</dt><dd>问题 3：真实场景往往是几个物理量一起决定动力学，不用写方程也能处理。</dd></div>
+      <div><dt>指标</dt><dd>IoU 算冰球 mask；SR：冰球停下的位置离目标 ≤ 3 cm（Fig. A1 给了 0–10 cm 各阈值的曲线）。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight"><li>质量 m ∈ [0.04, 0.36] kg、摩擦 μ ∈ [0.0305, 0.0435]、空气密度 ρ ∈ [0, 40) kg/m³ 各自均匀采样；每配置 240 条 episode。</li><li>75 个目标位置，只规划一次击球，CEM 64 条 × 8 轮；context 用随机击球。</li></ul></dd></div>
+    </dl>
+  </div>
+
+  <div class="exp" id="exp-3">
+    <h3><span class="exp-n">E3</span>换一个 world model backbone（LeWM），还管用吗？<span class="exp-src">§4 · Table 1, 2 的 LeWM 行</span></h3>
+    <div class="table-wrap">
+      <table class="grid">
+        <tr><th>环境</th><th>LeWM IoU</th><th>+ PhysiCal IoU</th><th>LeWM SR</th><th>+ PhysiCal SR</th></tr>
+        <tr><td>Push-T</td><td>64.3</td><td><b>73.3</b></td><td>48.0%</td><td><b>61.3%</b></td></tr>
+        <tr><td>Reacher</td><td>40.6</td><td><b>45.7</b></td><td>60.0%</td><td><b>64.0%</b></td></tr>
+        <tr><td>BeerPong（TC-LeWM）</td><td>27.2</td><td><b>47.7</b></td><td>60.0%</td><td><b>84.0%</b></td></tr>
+        <tr><td>FetchSlide</td><td>51.1</td><td><b>61.8</b></td><td>17.3%</td><td><b>28.0%</b></td></tr>
+      </table>
+    </div>
+    <p class="note">按 Table 1、2 的 LeWM 两行整理的小表。</p>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>4 个环境全部提高，能当插件用。</b>提升最大的是 BeerPong（SR 60.0% → 84.0%）和 Push-T（48.0% → 61.3%）。</dd></div>
+      <div><dt>在故事里</dt><dd>问题 4：方法不绑定 DINO-WM。</dd></div>
+      <div><dt>指标</dt><dd>同 E1、E2。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight"><li>LeWM 从头训练 ViT-Tiny 编码器，每帧 1 个 192 维 token；z<sub>phy</sub> 拼到这个 token 后面。</li><li>BeerPong 里原版 LeWM 抓不住球，改用 TC-LeWM 当 baseline。</li><li>LeWM 只和自己比，没有 Long History 等变体。</li></ul></dd></div>
+    </dl>
+  </div>
+
+  <div class="exp" id="exp-4">
+    <h3><span class="exp-n">E4</span>多读一个 token 要多花多少时间？<span class="exp-src">§4.1 · Fig. 6 · Table A8, A9</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-14-PhysiCalWorld/fig6.jpg" alt="Fig. 6：10 步 rollout 耗时和规划耗时，Context Prefix 最长"></div>
+      <figcaption><b>Fig. 6</b>（作者原图）Push-T 上 10 步 rollout（左，ms）和一次规划（右，s）的耗时；绿色长条是 Context Prefix。</figcaption>
+    </figure>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-14-PhysiCalWorld/tabA9.jpg" alt="Table A9：编码、单帧、5/10/20 步 rollout 和规划的耗时"></div>
+      <figcaption><b>Table A9</b>（作者原图）看最后一行和 DINO-WM、+ Context Prefix 两行对比。</figcaption>
+    </figure>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>几乎不加时间。</b>编码 clip 2.30 ms（只一次）；20 步 rollout 45.83 ms vs DINO-WM 44.48 ms，Context Prefix 177.61 ms、Long History 131.27 ms；规划 32.67 s vs 32.66 s，Context Prefix 323.09 s。训练：Push-T 41 h vs DINO-WM 37 h（4 × L40S，10 epochs）。</dd></div>
+      <div><dt>在故事里</dt><dd>问题 2 的"高效"那一半：只拼 1 个 token，不像原样塞 clip 那样让注意力变长。</dd></div>
+      <div><dt>指标</dt><dd>墙钟时间：一块 RTX PRO 6000，FP32；规划取 10 次 CEM 的均值。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight"><li>只在 Push-T 上测。</li><li>Long History 的 rollout 从 3 帧真值开始，历史逐步长到 15 帧。</li></ul></dd></div>
+    </dl>
+  </div>
+
+  <div class="exp" id="exp-5">
+    <h3><span class="exp-n">E5</span>和直接给真值物理参数的 oracle 比，差多少？<span class="exp-src">§4.3 · Table 3</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-14-PhysiCalWorld/tab3.jpg" alt="Table 3：DINO-WM、+ Privileged Physics、+ PhysiCal 在四个环境的 PSNR、IoU、SR"></div>
+      <figcaption><b>Table 3</b>（作者原图）+ Privileged Physics‡ 训练和测试都直接拿到真值物理参数，是上限参考。</figcaption>
+    </figure>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>Push-T 上超过 oracle，其余三个环境 oracle 更强。</b>Push-T：IoU 65.1 vs 60.9、SR 62.7% vs 60.0%。Reacher SR 61.3% vs 86.7%，BeerPong 80.0% vs 86.7%，FetchSlide 56.0% vs 66.7%。</dd></div>
+      <div><dt>在故事里</dt><dd>说明只看一段 clip、不知道参数，也能逼近"知道参数"的水平。</dd></div>
+      <div><dt>指标</dt><dd>同 E1。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight"><li>oracle 和 PhysiCal 共用同一个 DINO-WM backbone 和数据。</li><li>Push-T 为什么能超过 oracle，论文没解释。</li></ul></dd></div>
+    </dl>
+  </div>
+
+  <div class="exp" id="exp-6">
+    <h3><span class="exp-n">E6</span>物理参数超出训练范围时还行吗？<span class="exp-src">§4.3 · Fig. 8 · Fig. A6</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-14-PhysiCalWorld/fig8.jpg" alt="Fig. 8：Reacher 肩关节阻尼从 0 到 0.03，PSNR 和 IoU 曲线，灰色是训练范围"></div>
+      <figcaption><b>Fig. 8</b>（作者原图）横轴是肩关节阻尼，灰底是训练范围 [0.005, 0.020]。看最右一个点：蓝线（oracle）掉到最低，红线（PhysiCal）基本持平。</figcaption>
+    </figure>
+    <figure class="paper-fig">
+      <div class="mat media-row">
+        <figure><video src="2026-12-14-PhysiCalWorld/web-reacher-ood-priv.mp4" autoplay muted loop playsinline controls></video><figcaption>+ Privileged Physics‡</figcaption></figure>
+        <figure><video src="2026-12-14-PhysiCalWorld/web-reacher-ood-ours.mp4" autoplay muted loop playsinline controls></video><figcaption>+ PhysiCal</figcaption></figure>
+        <figure><video src="2026-12-14-PhysiCalWorld/web-reacher-ood-gt.mp4" autoplay muted loop playsinline controls></video><figcaption>真实（模拟器）</figcaption></figure>
+      </div>
+      <figcaption><b>项目页</b> <a href="https://physical-world.github.io/">Extrapolation</a>：阻尼超出训练范围。oracle 到后半段背景糊掉、手臂消失（同 Fig. A6）；PhysiCal 一直保持手臂和场景。</figcaption>
+    </figure>
+    <div class="table-wrap">
+      <table class="grid">
+        <tr><th>肩关节阻尼</th><th>DINO-WM PSNR / IoU</th><th>+ Privileged‡ PSNR / IoU</th><th>+ PhysiCal PSNR / IoU</th></tr>
+        <tr><td>0–0.005（低于训练范围）</td><td>17.40 / 13.5</td><td>17.23 / <b>23.5</b></td><td><b>17.72</b> / 16.9</td></tr>
+        <tr><td>0.010–0.015（训练范围内）</td><td>20.28 / 40.4</td><td><b>23.80</b> / <b>65.2</b></td><td>22.48 / 57.9</td></tr>
+        <tr><td>0.020–0.025（略高于）</td><td>18.95 / 30.3</td><td>19.86 / <b>53.9</b></td><td><b>21.45</b> / 51.4</td></tr>
+        <tr><td>0.025–0.030（更高）</td><td>18.77 / 27.5</td><td>14.90 / 33.3</td><td><b>21.21</b> / <b>49.0</b></td></tr>
+      </table>
+    </div>
+    <p class="note">数字取自项目页 Extrapolation 图表的数据（论文只画了图，没印数字），每格 75 条 rollout 的均值。</p>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>阻尼高于训练上限时更稳；低于下限时没有优势。</b>最高一档 PSNR 21.21 vs oracle 14.90、IoU 49.0 vs 33.3；最低一档三者 PSNR 都在 17.2–17.7，oracle 的 IoU 23.5 反而高于 PhysiCal 的 16.9。论文的解释：模型学的是从交互里读动力学，不是记住一个标量。</dd></div>
+      <div><dt>在故事里</dt><dd>问题 5：显式参数在训练范围外会失效，token 更能外推。</dd></div>
+      <div><dt>指标</dt><dd>Open-loop rollout 的 PSNR、IoU（论文未做外推下的规划）。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight"><li>只扫肩关节阻尼，肘关节阻尼固定；每档 15 个值 × 5 条 episode。</li><li>只在 Reacher 上做。</li></ul></dd></div>
+    </dl>
+  </div>
+
+  <div class="exp" id="exp-7">
+    <h3><span class="exp-n">E7</span>没给物理标签，token 学到的东西和物理有关吗？<span class="exp-src">§4.3 · Fig. 7</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-14-PhysiCalWorld/fig7.jpg" alt="Fig. 7：左边 T 块上 8 个重心位置 P1–P8，右边 8×8 余弦相似度矩阵"></div>
+      <figcaption><b>Fig. 7</b>（作者原图）左：T 块上 8 个没见过的重心位置 P1–P8（同色 = 挨着的一对）；右：它们 token 两两的余弦相似度，红 = 像，蓝 = 不像。</figcaption>
+    </figure>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>重心挨得近，token 就像；离得远，token 相反。</b>P1–P2（横梁左端）0.99，P3–P4（竖杆底部）0.95，P5–P6（横梁右端）0.79；P1–P3 −0.49。对角线（同一重心、不同 clip）0.87–1.00。</dd></div>
+      <div><dt>在故事里</dt><dd>证明 token 编码的是物理，而不是某段 clip 的外观。</dd></div>
+      <div><dt>指标</dt><dd>每个重心 10 段 clip → 10 个 token，两两余弦相似度取平均。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight"><li>只在 Push-T 上做，8 个测试重心。</li></ul></dd></div>
+    </dl>
+  </div>
+</section>
+
+<section id="limits">
+  <p class="eyebrow">Limits</p>
+  <h2>局限和开放问题</h2>
+  <ul class="tight">
+    <li><b>训练要分组：</b>数据得按"物理配置相同"分好组；真实视频不会自带分组（论文 §5）。</li>
+    <li><b>clip 得有信息：</b>没接触就看不出物理；Push-T 随机推碰不到 T，只能用 PPO policy 采（B.1）。怎么主动探索留作未来工作。</li>
+    <li><b>物理要不变：</b>假设一个 episode 内物理不变，风这类随时间变化的情况没处理（§5）。</li>
+    <li><b>只在模拟器：</b>4 个 224×224 的简单场景，每个只有 1–3 个物理量在变；没有真机或真实视频。</li>
+    <li><b>不总是最好：</b>有真值标签的 Estimated Physics† 在 Reacher、FetchSlide 规划更高，Privileged‡ 在 3 个环境更高；Reacher 重规划后 Long History 反超（Table A7）。</li>
+    <li><b>统计：</b>没有训练 seed 和误差条；Long History、Context Prefix 训练 epoch 更少。</li>
+  </ul>
+</section>
+
+<section id="for-you">
+  <p class="eyebrow">For Agent-centric real-to-sim</p>
+  <h2>对我们有什么用</h2>
+  <ul class="tight">
+    <li><b>拿它的评测当物理检验：</b>"同一起始 + 同一动作 → 和真实未来逐帧比 mask IoU"，可以直接用来查 real2sim-anything-indoor / WorldClaw 重建出的场景：把录到的动作在 Genesis 里回放，和真实视频比。</li>
+    <li><b>"先推一推"的探索协议：</b>12 帧、必须有接触；可以当 WorldClaw / Genesis 里拟合质量、摩擦的输入。</li>
+    <li><b>显式参数 vs 学出的 token：</b>它自己的数字显示，参数在训练范围内更强（Reacher SR 86.7% vs 61.3%），范围外会塌（PSNR 14.9 vs 21.2）。我们用真实物理引擎，外推不靠学习，但要先知道调哪些参数；可以只把引擎表达不了的部分交给一个 token。</li>
+  </ul>
+</section>
+
+</main>
+
+<footer><div class="frame">来源 <code>Agent-centric-real-to-sim/2026-12-14-PhysiCalWorld.pdf</code> · <a href="../../index.html">返回 Library</a></div></footer>
+
+<div class="lightbox" hidden><img alt=""></div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<script>
+(() => {
+  const root = document.documentElement;
+  const tok = name => getComputedStyle(root).getPropertyValue(name).trim();
+  const dark = () => root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  let seq = 0;
+
+  function setup() {
+    mermaid.initialize({
+      startOnLoad: false, securityLevel: "loose", theme: "base",
+      flowchart: { htmlLabels: true, curve: "basis", useMaxWidth: false, padding: 10, nodeSpacing: 36, rankSpacing: 46 },
+      themeVariables: {
+        darkMode: dark(), fontFamily: tok("--f-body"), fontSize: "15px",
+        background: tok("--surface"), mainBkg: tok("--surface"), primaryColor: tok("--surface"),
+        primaryTextColor: tok("--ink"), textColor: tok("--ink"), primaryBorderColor: tok("--accent"),
+        lineColor: tok("--muted"), clusterBkg: tok("--bg"), clusterBorder: tok("--rule"),
+        titleColor: tok("--muted"), edgeLabelBackground: tok("--surface")
+      }
+    });
+  }
+
+  async function draw(box) {
+    if (!box.dataset.src) {  // innerHTML keeps the <b>/<br/> label markup that textContent would drop
+      const t = document.createElement("textarea");
+      t.innerHTML = box.querySelector("pre").innerHTML;
+      box.dataset.src = t.value;
+    }
+    try {
+      const sc = document.createElement("div");
+      sc.className = "flow-scroller";
+      sc.innerHTML = (await mermaid.render("flow" + ++seq, box.dataset.src)).svg;
+      box.replaceChildren(sc);
+      scale(sc.querySelector("svg"));
+      const hint = document.createElement("p");
+      hint.className = "scroll-hint"; hint.setAttribute("aria-hidden", "true"); hint.textContent = "\u2190 \u6a2a\u5411\u6eda\u52a8 \u2192";
+      box.append(hint);
+      sc.addEventListener("scroll", () => fit(box), { passive: true });
+      fit(box);
+    } catch (err) {
+      box.innerHTML = "<pre></pre>";
+      box.firstChild.textContent = box.dataset.src;
+      console.error("flowchart failed to parse", err);
+    }
+    box.dataset.drawn = "1";
+  }
+  // Mermaid lays the chart out at natural size (useMaxWidth: false). The SVG then scales with
+  // the box through its viewBox, down to 70% of natural width; narrower boxes scroll it.
+  function scale(svg) {
+    const w = svg && (parseFloat(svg.getAttribute("width")) || (svg.viewBox.baseVal && svg.viewBox.baseVal.width));
+    if (!w) return;
+    svg.style.width = "100%"; svg.style.maxWidth = w + "px"; svg.style.minWidth = Math.round(w * 0.7) + "px"; svg.style.height = "auto";
+  }
+  function fit(box) {
+    const sc = box.querySelector(".flow-scroller");
+    const scrolls = !!sc && sc.scrollWidth > sc.clientWidth + 1;
+    box.classList.toggle("scrolls", scrolls);
+    box.classList.toggle("at-end", scrolls && sc.scrollLeft + sc.clientWidth >= sc.scrollWidth - 1);
+  }
+  // Mermaid cannot measure text inside a closed <details>, so draw a chart when it first shows.
+  async function drawShown() {
+    for (const box of document.querySelectorAll(".flow:not([data-drawn])"))
+      if (!box.closest("details:not([open])")) await draw(box);
+  }
+  async function redraw() {
+    setup();
+    document.querySelectorAll(".flow[data-drawn]").forEach(b => delete b.dataset.drawn);
+    await drawShown();
+  }
+
+  function openFromHash() {
+    const el = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+    if (el && el.tagName === "DETAILS" && !el.open) { el.open = true; el.scrollIntoView(); }
+  }
+
+  const expand = document.getElementById("expand-all");
+  expand?.addEventListener("click", () => {
+    const all = [...document.querySelectorAll("details.stage")];
+    const open = !all.every(d => d.open);
+    all.forEach(d => { d.open = open; });
+    expand.textContent = open ? "全部收起" : "全部展开";
+  });
+
+  const box = document.querySelector(".lightbox");
+  document.addEventListener("click", e => {
+    const img = e.target.closest(".paper-fig img");
+    if (img) { box.firstChild.src = img.src; box.firstChild.alt = img.alt; box.hidden = false; }
+    else if (e.target.closest(".lightbox")) box.hidden = true;
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") box.hidden = true; });
+
+  if (!window.mermaid) return;  // offline: the <pre> sources stay readable
+  addEventListener("hashchange", openFromHash);
+  addEventListener("resize", () => document.querySelectorAll(".flow[data-drawn]").forEach(fit));
+  document.addEventListener("toggle", e => { if (e.target.open) drawShown(); }, true);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
+  new MutationObserver(redraw).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => { setup(); openFromHash(); drawShown(); });
+})();
+</script>
+<!-- library.js (build_index.py copies it to the library root) puts the star in the top bar.
+     A temporary page has no library: delete the next line. -->
+<script src="../../library.js"></script>
+</body>
+</html>
