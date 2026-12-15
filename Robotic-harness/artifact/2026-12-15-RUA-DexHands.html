@@ -1,0 +1,997 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>RUA × Dexterous Hands</title>
+<meta name="description" content="灵巧手有十几二十个关节，手指接触零点几秒就变，语言模型想一次却要好几秒。近三个月的工作都在回答同一个问题：语言 agent 管到哪一步，手指交给谁？四种答案：每步自己控制、先写好程序、交给手部控制器、让它去训 RL。">
+<meta name="paper:title" content="灵巧手怎么控制，语言 agent 怎么接上去：EEF as action、code as policy、手部控制器、RL（专题页，不是单篇论文）">
+<meta name="paper:source" content="https://arxiv.org/abs/2611.33144">
+<meta name="paper:venue" content="专题 · 文献检索 2026-12-15">
+<meta name="paper:pdf" content="https://arxiv.org/pdf/2611.33144v2">
+<meta name="paper:date" content="2026-12-15">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;700&display=swap">
+<style>
+/* tokens:start */
+/* Layout: one ~72ch reading column for text; figures and flowcharts use the full 1040px frame.
+   Amber always means "the running example"; blue is structure; red is a gap; green is a win. */
+:root {
+  --bg: #f4f5f7; --surface: #ffffff; --ink: #161a21; --muted: #586070; --rule: #dbe0e7;
+  --accent: #2346c8; --ex: #a84b07; --ex-bg: #fff1e3; --gap: #b3261e; --win: #13784a;
+  --paper: #ffffff; --fig-dim: 1;  /* authors' figures keep their white page in both themes */
+  --f-display: "Archivo", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --f-body: "Atkinson Hyperlegible", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, "Noto Sans SC", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --surface: #171b22; --ink: #e6e9ef; --muted: #9aa3b3; --rule: #2a303a;
+    --accent: #93b0ff; --ex: #f3a25a; --ex-bg: #2b1d10; --gap: #ff8f84; --win: #5fd3a0;
+    --fig-dim: .9; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --surface: #171b22; --ink: #e6e9ef; --muted: #9aa3b3; --rule: #2a303a;
+  --accent: #93b0ff; --ex: #f3a25a; --ex-bg: #2b1d10; --gap: #ff8f84; --win: #5fd3a0;
+  --fig-dim: .9; color-scheme: dark;
+}
+/* tokens:end */
+
+* { box-sizing: border-box; }
+:root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.7 var(--f-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+img { max-width: 100%; }
+[hidden] { display: none !important; }
+a { color: var(--accent); text-underline-offset: 2px; }
+a:focus-visible, summary:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+
+.frame { max-width: 1040px; margin: 0 auto; }
+p, ul, ol, dl { max-width: 72ch; }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2.5rem, 7vw, 3.75rem); font-weight: 800; font-stretch: 115%; line-height: 1; letter-spacing: -.01em; }
+h2 { font-size: 1.5rem; font-weight: 700; line-height: 1.3; margin-bottom: .9rem; }
+h3 { font-size: 1.1rem; font-weight: 700; }
+.eyebrow { font: 500 .75rem/1.3 var(--f-mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 0 0 .4rem; }
+ul.tight { padding-left: 1.15rem; margin: .5rem 0; }
+ul.tight li + li { margin-top: .3rem; }
+b, strong { font-weight: 700; }
+.muted { color: var(--muted); }
+.ex { font-family: var(--f-mono); font-size: .86em; color: var(--ex); background: var(--ex-bg); padding: 0 .3em; border-radius: 3px; }
+.ex, code { overflow-wrap: anywhere; }  /* long commands and paths must not widen the page on a phone */
+span.gap { color: var(--gap); font-weight: 700; }
+span.win { color: var(--win); font-weight: 700; }
+.table-wrap { overflow-x: auto; }
+
+/* top bar */
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--rule); }
+.bar .frame { display: flex; align-items: center; gap: 1.25rem; padding-block: .6rem; }
+.crumb { font: 500 .8rem var(--f-mono); white-space: nowrap; color: var(--muted); }
+.crumb a { color: var(--ink); text-decoration: none; }
+.jump { display: flex; gap: 1rem; overflow-x: auto; scrollbar-width: none; font-size: .88rem; min-width: 0; }
+.jump a { color: var(--muted); text-decoration: none; white-space: nowrap; }
+.jump a:hover { color: var(--accent); }
+
+/* header */
+.head { padding-block: 2.5rem 1.75rem; display: grid; gap: .6rem; }
+.full-title { font-size: 1.2rem; line-height: 1.4; margin: 0; }
+.meta { color: var(--muted); margin: 0; font-size: .95rem; }
+.links { display: flex; flex-wrap: wrap; gap: .5rem; margin: .25rem 0 0; }
+.links a { font: 500 .82rem var(--f-mono); text-decoration: none; border: 1px solid var(--rule); background: var(--surface); padding: .25rem .6rem; border-radius: 4px; }
+.filed { margin: .35rem 0 0; font-size: .95rem; }
+
+section { padding-block: 2.25rem; border-top: 1px solid var(--rule); scroll-margin-top: 3.5rem; }
+
+/* TL;DR */
+.tldr dl { margin: 0; display: grid; }
+.tldr dl > div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 1rem; align-items: baseline; padding-block: .65rem; border-bottom: 1px dashed var(--rule); }
+.tldr dt { font: 500 .78rem var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tldr dd { margin: 0; font-size: 1.08rem; }
+
+/* problem, told on the running example */
+.setup { background: var(--ex-bg); border: 1px solid color-mix(in srgb, var(--ex) 35%, transparent); border-radius: 8px; padding: .9rem 1.1rem; max-width: none; }
+.setup .eyebrow, .ex-label { color: var(--ex); }
+.setup p { margin: .2rem 0 0; }
+table.grid { width: 100%; border-collapse: collapse; font-size: .93rem; margin: 1rem 0; }
+table.grid th, table.grid td { text-align: left; padding: .5rem .6rem; border-top: 1px solid var(--rule); vertical-align: top; }
+table.grid th { font: 500 .72rem var(--f-mono); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); border-top: 0; }
+#related { margin-top: 1.75rem; scroll-margin-top: 3.5rem; }
+/* fixed columns keep every page's table the same shape; on a phone it scrolls inside .table-wrap */
+table.related { table-layout: fixed; min-width: 720px; }
+table.related tr:first-child th:nth-child(1) { width: 22%; }
+table.related tr:first-child th:nth-child(2), table.related tr:first-child th:nth-child(3) { width: 24%; }
+table.related tr.group th { font: 700 .85rem var(--f-display); letter-spacing: .02em; text-transform: none; color: var(--accent); border-top: 1px solid var(--rule); padding-top: .9rem; }
+.note { font-size: .85rem; color: var(--muted); margin: -.4rem 0 0; }
+.crux { font-size: 1.05rem; margin: 1rem 0 0; }
+
+/* authors' figures */
+.paper-fig { margin: 1.25rem 0; }
+.paper-fig .mat { background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: .6rem; }
+.paper-fig img { display: block; width: auto; max-width: 100%; max-height: 80vh; margin: 0 auto; cursor: zoom-in; filter: brightness(var(--fig-dim)); }
+.paper-fig figcaption { font-size: .88rem; color: var(--muted); margin-top: .5rem; max-width: 80ch; }
+.paper-fig figcaption b { font-family: var(--f-mono); font-weight: 500; color: var(--ink); }
+/* project-page media: videos, and two or three of them side by side to compare */
+.paper-fig video { display: block; width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 4px; background: #000; }
+.media-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .6rem; }
+.media-row figure { margin: 0; }
+.media-row figcaption { font: 500 .8rem var(--f-mono); color: #3a4250; margin-top: .3rem; }
+ol.read { padding-left: 1.4rem; margin: .5rem 0 0; }
+ol.read li + li { margin-top: .3rem; }
+ol.read li::marker { font: 500 .85em var(--f-mono); color: var(--accent); }
+
+/* flowcharts (mermaid source in <pre>, drawn by the script at the end). A drawn chart shrinks to
+   fit the box, down to 70% of its natural width; beyond that its .flow-scroller scrolls sideways
+   and the box shows a right-edge fade plus a hint. */
+.flow { margin: 1.1rem 0; padding: .9rem; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; position: relative; }
+.flow-scroller { overflow-x: auto; }
+.flow svg { display: block; margin: 0 auto; height: auto; }
+/* Mermaid wraps a subgraph title longer than 200px onto a second line that the first node then covers;
+   keep the title on one line, centred, and let it show past its 200px box. */
+.flow .cluster-label foreignObject { overflow: visible; }
+.flow .cluster-label foreignObject > div { white-space: nowrap !important; max-width: none !important; width: max-content !important; position: relative; left: 50%; transform: translateX(-50%); }
+.flow .scroll-hint { display: none; margin: .4rem 0 0; font: 500 .72rem var(--f-mono); letter-spacing: .06em; color: var(--muted); }
+.flow.scrolls .scroll-hint { display: block; }
+.flow.scrolls::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 40px; pointer-events: none; background: linear-gradient(90deg, transparent, var(--surface)); transition: opacity .2s; }
+.flow.scrolls.at-end::after { opacity: 0; }
+.flow pre { margin: 0; font: .78rem/1.5 var(--f-mono); color: var(--muted); white-space: pre-wrap; }
+.flow .node.example rect, .flow .node.example polygon { fill: var(--ex-bg) !important; stroke: var(--ex) !important; stroke-dasharray: 5 3; }
+.flow .node.gap rect, .flow .node.gap polygon { stroke: var(--gap) !important; stroke-width: 2px !important; }
+.flow .node.win rect, .flow .node.win polygon { stroke: var(--win) !important; stroke-width: 2px !important; }
+.flow a { cursor: pointer; }
+.flow-hint { font-size: .85rem; color: var(--muted); margin: -.4rem 0 0; }
+
+/* level 3: one block per stage */
+.l3-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem; }
+button.ghost { font: 500 .8rem var(--f-mono); color: var(--accent); background: none; border: 1px solid var(--rule); border-radius: 4px; padding: .3rem .7rem; cursor: pointer; }
+details.stage { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; scroll-margin-top: 3.5rem; }
+details.stage + details.stage { margin-top: .75rem; }
+details.stage > summary { list-style: none; cursor: pointer; padding: .9rem 1rem; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .2rem .9rem; align-items: baseline; }
+details.stage > summary::-webkit-details-marker { display: none; }
+details.stage > summary::after { content: "+"; font: 500 1.1rem var(--f-mono); color: var(--muted); grid-column: 3; grid-row: 1; }
+details.stage[open] > summary::after { content: "\2212"; }
+.stage-n { font: 500 .78rem var(--f-mono); color: var(--accent); text-transform: uppercase; letter-spacing: .07em; }
+.stage-name { font-family: var(--f-display); font-weight: 700; font-size: 1.08rem; }
+.stage-io { grid-column: 2; font-size: .9rem; color: var(--muted); }
+.stage-body { padding: 0 1rem 1.1rem; border-top: 1px dashed var(--rule); }
+.on-example { background: var(--ex-bg); border-radius: 6px; padding: .75rem 1rem; margin-top: 1rem; }
+.on-example p { margin: .25rem 0 0; }
+details.recap { margin-top: 1.25rem; }
+details.recap > summary { cursor: pointer; font-size: .92rem; color: var(--muted); }
+
+/* results: one block per experiment, the authors' table first */
+.exp { margin-top: 1.75rem; }
+.exp + .exp { padding-top: 1.75rem; border-top: 1px dashed var(--rule); }
+.exp-n { font: 500 .85rem var(--f-mono); color: var(--accent); margin-right: .5rem; }
+.exp-src { font: 400 .8rem var(--f-mono); color: var(--muted); margin-left: .5rem; }
+dl.exp-notes { margin: 0; display: grid; }
+dl.exp-notes > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 1rem; align-items: baseline; padding-block: .55rem; border-bottom: 1px dashed var(--rule); }
+dl.exp-notes dt { font: 500 .8rem var(--f-mono); color: var(--muted); }
+dl.exp-notes dd { margin: 0; }
+dl.exp-notes ul.tight { margin: 0; }
+
+footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 3rem; font-size: .85rem; color: var(--muted); }
+
+.lightbox { position: fixed; inset: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 92%, transparent); display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); cursor: zoom-out; }
+.lightbox img { max-height: 100%; background: var(--paper); padding: .5rem; border-radius: 6px; }
+
+@media (max-width: 560px) {
+  .tldr dl > div, dl.exp-notes > div { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
+  .crumb .proj { display: none; }
+}
+
+/* this page: the time-scale chart, the action-vector strip, code blocks */
+.rates { margin: .6rem 0 1rem; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: .9rem 1rem; }
+.rate { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr) 6.2rem; gap: .9rem; align-items: center; padding-block: .28rem; font-size: .93rem; }
+.rate b { font: 500 .86rem var(--f-mono); white-space: nowrap; }
+.rate .track { position: relative; height: 18px; margin-inline: 8px; background: linear-gradient(90deg, var(--rule) 1px, transparent 1px) 0 0 / 20% 100%; border-right: 1px solid var(--rule); }
+.rate:not(.axis) .track::before { content: ""; position: absolute; left: 56.2%; width: 2.2%; top: -5px; bottom: -5px; background: var(--ex); opacity: .22; }
+.rate .track i { position: absolute; left: var(--x); top: 50%; width: 12px; height: 12px; border-radius: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 2px var(--surface); }
+.rate:hover { background: color-mix(in srgb, var(--rule) 35%, transparent); }
+.llm i { background: var(--accent); } .loop i { background: var(--win); } .phys i { background: var(--ex); }
+.rate.axis .track { background: none; border: 0; }
+.rate.axis .track i { width: auto; height: auto; border-radius: 0; box-shadow: none; font: 500 .7rem var(--f-mono); color: var(--muted); white-space: nowrap; }
+.keys { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; margin: .6rem 0 0; font-size: .85rem; color: var(--muted); }
+.keys i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: .4rem; }
+.vec { display: flex; flex-wrap: wrap; gap: 3px; margin: .8rem 0 1rem; }
+.vec span { flex: var(--n) 1 calc(var(--n) * 2rem); text-align: center; font-size: .8rem; padding: .45rem .3rem; border-radius: 4px; border: 1px solid var(--rule); color: var(--muted); }
+.vec b { display: block; font: 500 .84rem var(--f-mono); color: var(--ink); }
+.vec .f { background: var(--ex-bg); border-color: color-mix(in srgb, var(--ex) 35%, transparent); }
+pre.code { margin: .7rem 0 1rem; padding: .75rem .9rem; background: var(--bg); border: 1px solid var(--rule); border-radius: 6px; font: .8rem/1.55 var(--f-mono); overflow-x: auto; max-width: none; }
+pre.code.wrap { white-space: pre-wrap; }
+.stage-body h3 { margin-top: 1.5rem; }
+.stage-body .note { margin-top: .1rem; }
+.mat img + img { margin-top: .5rem; }
+table.tl td:nth-child(1) { font-family: var(--f-mono); white-space: nowrap; } table.tl td:nth-child(3) { white-space: nowrap; }
+table.tl { min-width: 760px; }
+@media (max-width: 560px) { .rate { grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .6rem; } .rate .track { grid-column: 1 / -1; grid-row: 2; } .rate.axis > span:not(.track) { display: none; } .rate.axis .track i:nth-child(even) { display: none; } }
+</style>
+<script type="application/json" id="agent-context">{
+ "about": "Hidden from readers: the facts an agent needs to answer questions about this page and to change it. Written by the paper-explain skill's build_index.py.",
+ "page": "2026-12-15-RUA-DexHands",
+ "open": "#2026-12-15-RUA-DexHands after the library artifact's link opens this page directly",
+ "project": "Robotic-harness",
+ "tldr": "灵巧手有十几二十个关节，手指接触零点几秒就变，语言模型想一次却要好几秒。近三个月的工作都在回答同一个问题：语言 agent 管到哪一步，手指交给谁？四种答案：每步自己控制、先写好程序、交给手部控制器、让它去训 RL。",
+ "paper": {
+  "title": "灵巧手怎么控制，语言 agent 怎么接上去：EEF as action、code as policy、手部控制器、RL（专题页，不是单篇论文）",
+  "venue": "专题 · 文献检索 2026-12-15",
+  "date": "2026-12-15",
+  "source": "https://arxiv.org/abs/2611.33144",
+  "pdf": "https://arxiv.org/pdf/2611.33144v2",
+  "links": {
+   "PyRUA-Dex": "https://arxiv.org/abs/2611.33144",
+   "AGenCode": "https://arxiv.org/abs/2612.20951",
+   "Dataset as Policy": "https://arxiv.org/abs/2612.14378",
+   "Dex-S0": "https://arxiv.org/abs/2611.38281",
+   "CurrentDojo": "https://arxiv.org/abs/2612.19531",
+   "Code · dexterous-astra": "https://github.com/jianglongye/dexterous-astra"
+  }
+ },
+ "sections": [
+  "tldr",
+  "problem",
+  "l1",
+  "l2",
+  "l3",
+  "results",
+  "timeline",
+  "limits",
+  "for-you"
+ ],
+ "library": {
+  "repo": "https://github.com/EricWang12/all_papers",
+  "page_file": "https://github.com/EricWang12/all_papers/blob/main/Robotic-harness/artifact/2026-12-15-RUA-DexHands.html",
+  "figures": "https://github.com/EricWang12/all_papers/tree/main/Robotic-harness/artifact/2026-12-15-RUA-DexHands",
+  "profile": "https://github.com/EricWang12/all_papers/blob/main/preferences.md",
+  "pdf_note": "The PDF is not in the repo (too large): fetch paper.pdf."
+ },
+ "answering": "Answer from the paper itself (paper.pdf), not only from this page; name the figure, table or section a number comes from, and say so when the paper does not report something. The reader's profile (library.profile) says how they like answers.",
+ "changing": "To change the page, edit library.page_file in the repo and republish it to this artifact, with the paper-explain skill (https://github.com/EricWang12/zw-claude-skills/tree/main/plugins/paper-explain) when you can. A page changed only in this artifact is copied into the repo by the skill's next run, so it is not lost."
+}</script>
+</head>
+<body>
+
+<nav class="bar" aria-label="Page">
+  <div class="frame">
+    <span class="crumb"><a href="../../index.html">Library</a><span class="proj"> / Robotic-harness</span></span>
+    <div class="jump">
+      <a href="#tldr">TL;DR</a><a href="#problem">Problem</a><a href="#related">Related work</a><a href="#l1">Big picture</a>
+      <a href="#l2">Stages</a><a href="#l3">Details</a><a href="#results">Results</a><a href="#timeline">Timeline</a>
+      <a href="#limits">Limits</a><a href="#for-you">For you</a>
+    </div>
+  </div>
+</nav>
+
+<main class="frame">
+
+<header class="head">
+  <p class="eyebrow">Robotic-harness · 归档于 2026-12-15</p>
+  <h1>RUA × Dexterous Hands</h1>
+  <p class="full-title">灵巧手怎么控制，语言 agent 又怎么接上去</p>
+  <p class="meta">专题页，不是单篇论文 · RUA = Robot-Use Agent · 精读 5 篇，选读 8 篇的相关章节；另看 3 个 repo、4 条 X、1 篇 blog · 2026-09 至 2026-12</p>
+  <p class="links">
+    <a href="https://arxiv.org/abs/2611.33144">PyRUA-Dex</a><a href="https://arxiv.org/abs/2612.20951">AGenCode</a>
+    <a href="https://arxiv.org/abs/2612.14378">Dataset as Policy</a><a href="https://arxiv.org/abs/2611.38281">Dex-S0</a>
+    <a href="https://arxiv.org/abs/2612.19531">CurrentDojo</a><a href="https://github.com/jianglongye/dexterous-astra">Code · dexterous-astra</a>
+  </p>
+  <p class="filed">归档到 <b>Robotic harness</b>：主线是语言 agent 用 EEF-as-action 或 code-as-policy 驱动手；RL 那部分也属于 Sim-robot-learning。</p>
+</header>
+
+<section id="tldr" class="tldr">
+  <p class="eyebrow">TL;DR</p>
+  <dl>
+    <div><dt>一句话</dt><dd>灵巧手有十几二十个关节，手指接触零点几秒就变，语言模型想一次却要好几秒。近三个月的工作都在回答同一个问题：语言 agent 管到哪一步，手指交给谁？四种答案：每步自己控制、先写好程序、交给手部控制器、让它去训 RL。</dd></div>
+    <div><dt>流程</dt><dd><code>相机图 + 一句指令</code> → <code>语言 agent 看图、规划（一次 6–42 秒）</code> → <code>手指谁来动：agent 自己 / 它写的程序 / 学过的手部控制器 / RL policy（每秒 20–60 次）</code> → <code>每个关节的目标角度 → 电机</code></dd></div>
+    <div><dt>Problem</dt><dd>agent 直接动手指：想得太慢，也看不出夹没夹稳。RL：每个动作要有人写 reward，仿真里学会了，直接上真机常常一次都不成（转笔 10 个任务全是 0/50）。学示范：手的遥操作数据少，换个任务又要重录。</dd></div>
+    <div><dt>Idea</dt><dd>别让语言模型待在手指的快环里。同一支笔：插进笔筒，agent 直接控制就行 → 在指间转一圈，agent 写的脚本转得很脆 → 让 agent 写仿真和 reward 去训 PPO，约 5.7 GPU-hours 后连转 3 圈再停稳。</dd></div>
+    <div><dt>Result</dt><dd>同一个 GPT-6 Astra：边看边控制 25.6%，提前写成程序 61.5%（Bench2Dex）。真机喷油：agent 自己 0/5，下面垫一个手部控制器 4/5。代价：一个任务的程序中位数要花 6 亿多 token 开发；转笔这种快动作，目前只有 RL 在真机上做稳了。</dd></div>
+  </dl>
+</section>
+
+<section id="problem">
+  <p class="eyebrow">Problem</p>
+  <h2>手指的事零点几秒就结束，语言模型想一次要好几秒</h2>
+  <div class="setup">
+    <p class="eyebrow">Running example · 同一支笔，两件事</p>
+    <p><b>插进笔筒</b>：<span class="ex">Wuji 手，每只 20 个关节</span>，拿起笔 → 想要：笔尖朝下放进笔筒。　<b>在指间转一圈</b>：<span class="ex">Sharpa Wave 手，22 个关节；笔 14 cm、10 g</span> → 想要：转满、不掉、停稳。</p>
+  </div>
+  <figure class="paper-fig">
+    <div class="mat media-row">
+      <figure><video src="2026-12-15-RUA-DexHands/web-pen-insert.mp4" autoplay muted loop playsinline controls></video><figcaption>插笔筒 · 真机 · LLM 直接控制</figcaption></figure>
+      <figure><video src="2026-12-15-RUA-DexHands/web-pen-ppo.mp4" autoplay muted loop playsinline controls></video><figcaption>转笔 · 仿真 · agent 训出来的 PPO</figcaption></figure>
+    </div>
+    <figcaption><b>X</b> 左：<a href="https://x.com/Curr_Robotics/status/2131779023445594551">@Curr_Robotics</a>（12-12，片头）。右：<a href="https://x.com/walterzhu8/status/2100212420840989112">@walterzhu8</a>（09-16）。左边每步之间可以停下来想，右边停一下笔就掉。</figcaption>
+  </figure>
+
+  <h3>一次要多久（对数刻度，每格 10 倍）</h3>
+  <div class="rates" role="table" aria-label="语言模型、物理事件、控制环各自一次要多久">
+    <div class="rate axis" aria-hidden="true"><span></span><span class="track"><i style="--x:0%">1 ms</i><i style="--x:20%">10 ms</i><i style="--x:40%">0.1 s</i><i style="--x:60%">1 s</i><i style="--x:80%">10 s</i><i style="--x:100%">100 s</i></span><span></span></div>
+    <div class="rate llm" role="row" title="GPT-6.2 Astra，Wuji 手，每次调用 42.50 s"><span role="cell">GPT-6.2 Astra 想一次</span><span class="track"><i style="--x:92.6%"></i></span><b role="cell">42.5 s</b></div>
+    <div class="rate llm" role="row" title="Dex-S0 论文：每个决策约 15 s"><span role="cell">Dex-S0 上面的 agent</span><span class="track"><i style="--x:83.5%"></i></span><b role="cell">约 15 s</b></div>
+    <div class="rate llm" role="row" title="GPT-6.3 Astra，Wuji 手，每次调用 6.35 s"><span role="cell">GPT-6.3 Astra 想一次</span><span class="track"><i style="--x:76.1%"></i></span><b role="cell">6.35 s</b></div>
+    <div class="rate phys" role="row" title="Thumb-Around 2.4π–3.1π rad/s，换算成一圈 0.65–0.83 s"><span role="cell">笔绕拇指转一圈</span><span class="track"><i style="--x:57.3%"></i></span><b role="cell">0.65–0.83 s</b></div>
+    <div class="rate loop" role="row" title="PyRUA-Dex 真机与 DexJoCo：30 Hz"><span role="cell">冻结的程序走一步</span><span class="track"><i style="--x:30.5%"></i></span><b role="cell">33 ms</b></div>
+    <div class="rate loop" role="row" title="转笔 PPO policy：60 Hz"><span role="cell">RL policy 走一步</span><span class="track"><i style="--x:24.4%"></i></span><b role="cell">17 ms</b></div>
+    <div class="rate loop" role="row" title="Allegro 手的 CAN 总线 333 Hz"><span role="cell">Allegro 手的电机总线</span><span class="track"><i style="--x:9.6%"></i></span><b role="cell">3 ms</b></div>
+    <p class="keys"><span class="llm"><i></i>语言模型</span><span class="phys"><i></i>物理事件</span><span class="loop"><i></i>程序、policy、电机</span></p>
+  </div>
+  <p class="note">来源：42.50 s 和 6.35 s，X @Curr_Robotics；15 s，Dex-S0 §V；笔速 2.4π–3.1π rad/s，RoboPSer Fig. 1，一圈的秒数是我换算的；30 Hz，PyRUA-Dex Table 4；60 Hz，dexterous-astra；333 Hz，灵巧手综述（2610.33486）§III。</p>
+
+  <div class="flow"><pre>
+flowchart TD
+  P["<b>一支笔</b><br/><span class='ex'>20–22 个关节的手</span>"]:::example --> I["<b>插进笔筒</b><br/>每步之间能停下来想"]
+  P --> T["<b>指间转一圈</b><br/>接触一直在换"]
+  I --> I1["LLM 直接控制<br/><span class='ex'>GPT-6.2 80%</span>"]:::win
+  I --> I2["看错夹没夹稳<br/><span class='ex'>Gemini 4 Neon 0%</span>"]:::gap
+  T --> T1["LLM 写脚本<br/><span class='ex'>转得很脆</span>"]:::gap
+  T --> T2["仿真 RL 直接上真机<br/><span class='ex'>0/50</span>"]:::gap
+  </pre></div>
+  <p class="note">80% / 0%：CurrentDojo Table 5。Neon 看图觉得夹稳了，手抬起 6 cm 时笔滑走了（§5.3）。“很脆”是 dexterous-astra 封面自己的标注（Fragile spin）。0/50：RoboPSer，十个转笔任务每个都是。几条来自不同的手和论文，只说明坏在哪，不能互相比大小。</p>
+  <p class="crux"><b>根本问题：</b>手指的接触变化比语言模型的一次思考快约 8 到 65 倍（按上图换算）。　<b>切入点：</b>把语言模型从快环里挪出去。下面四条路线，就是四种挪法。</p>
+
+  <h3 id="related">Related work</h3>
+  <div class="table-wrap">
+    <table class="grid related">
+      <tr><th>相关工作</th><th>解决什么</th><th>怎么解决</th><th>和 RUA + 手的区别</th></tr>
+      <tr class="group"><th colspan="4">同一问题 · 控制灵巧手，但没有语言 agent</th></tr>
+      <tr><td><b>Sim-to-real RL</b><br><span class="muted">HORA、DeXtreme、ADEPT、RoboPSer</span></td><td>转、抓、插这些接触动作</td><td>GPU 仿真里试错，再搬到真机</td><td>环境和 reward 要人写 → 路线 D 让 agent 来写</td></tr>
+      <tr><td><b>学示范的大模型</b><br><span class="muted">π0.5、GR00T、ME-Dex</span></td><td>一个模型做很多任务</td><td>在遥操作示范上 fine-tune</td><td>新任务要新示范 → DaP 把旧示范切成片段，由 agent 重新拼</td></tr>
+      <tr><td><b>跟踪人手动作</b><br><span class="muted">DexMimicAnything、REGRIND、Dexify</span></td><td>机器人示范不够</td><td>人手和物体的轨迹转到机器手上，再用 RL 跟踪</td><td>只会跟给定的轨迹，不读指令 → 适合垫在 agent 下面（路线 C）</td></tr>
+      <tr class="group"><th colspan="4">相似做法 · 别的问题</th></tr>
+      <tr><td><b>夹爪上的 RUA</b><br><span class="muted"><a href="2026-11-15-PEAR.html">PEAR</a>、<a href="2026-12-13-PyRUA-Coder.html">PyRUA-Coder</a></span></td><td>零样本桌面操作</td><td>每步出末端位姿，或写 Python</td><td>夹爪只有“开合”一个数 → 手有 12–22 个，还要管哪根手指先碰</td></tr>
+      <tr><td><b>LLM 写 reward</b><br><span class="muted">Eureka、Text2Touch</span></td><td>省掉人调 reward</td><td>环境由人搭好，LLM 只改 reward</td><td>现在的 agent 连笔的模型、仿真环境、训练和出视频都自己做</td></tr>
+    </table>
+  </div>
+  <p class="note">前三行来自各论文的 related work 和摘要；Eureka 一类来自灵巧手综述 Fig. 7 和检索。按你的要求另外检索了 arXiv、GitHub、X 和 blog。</p>
+</section>
+
+<section id="l1">
+  <p class="eyebrow">Level 1 · Big picture</p>
+  <h2>四条路线，差别只有一个：手指的命令由谁出</h2>
+  <div class="flow"><pre>
+flowchart TD
+  L["<b>语言 agent</b><br/>看图、读指令、写代码"] --> A["<b>A · EEF as action</b><br/>手腕手指都自己出"]
+  L --> B["<b>B · Code as policy</b><br/>先写好程序再冻结"]
+  L --> C["<b>C · 交出接触</b><br/>只给粗动作"]
+  L --> D["<b>D · 当 RL 工程师</b><br/>写 reward"]
+  C --> C2["学过的手部控制器"]:::win
+  D --> D2["PPO policy"]:::win
+  A --> M["<b>关节目标角 → 电机</b>"]
+  B --> M
+  C2 --> M
+  D2 --> M
+  </pre></div>
+  <div class="table-wrap">
+    <table class="grid">
+      <tr><th>路线</th><th>语言模型何时想</th><th>上机时谁在动手指</th><th>靠什么知道碰到了</th><th>适合那支笔的</th></tr>
+      <tr><td><b>A · EEF as action</b></td><td>每一步</td><td>语言模型，6–42 秒一次</td><td>看图猜，或看关节卡没卡住</td><td>插笔筒</td></tr>
+      <tr><td><b>B · Code as policy</b></td><td>只在开发时</td><td>它写的 Python，每秒 20–30 步</td><td>程序读指尖触觉或关节滞后</td><td>插笔筒，批量做</td></tr>
+      <tr><td><b>C · 交出接触</b></td><td>每一步，但只说大意</td><td>学过的控制器，或人手动作片段</td><td>控制器自己看 wrist depth、触觉</td><td>捏准笔、拧笔帽</td></tr>
+      <tr><td><b>D · 当 RL 工程师</b></td><td>只在训练前后</td><td>PPO 网络，每秒 60 步</td><td>训练时试出来的</td><td>转笔</td></tr>
+    </table>
+  </div>
+  <p class="note">四条路线的划分和最后一列是我的归纳，各论文没有这样分。Embodied First Exam 有相近的三分法：direct control、code to control、train a policy。</p>
+  <figure class="paper-fig">
+    <div class="mat"><img src="2026-12-15-RUA-DexHands/web-dexastra-cover.jpg" alt="四格对比：上排转笔，左 Zero-shot 标 Fragile spin，右 PPO 训练后标 Robust spin；下排魔方，左 zero-shot，右训练后"></div>
+    <figcaption><b>dexterous-astra 封面</b>（<a href="https://github.com/jianglongye/dexterous-astra">Jianglong Ye</a>，2026-09-17）同一个 GPT-6 Astra、同一只手、同一支笔：左列走 B，右列走 D。</figcaption>
+  </figure>
+  <p class="eyebrow">怎么读这张图</p>
+  <ol class="read">
+    <li><b>左上 Zero-shot：</b>agent 写了一个边试边选的脚本，没有训练。能转，但标注是 Fragile spin。</li>
+    <li><b>右上 After training：</b>agent 搭环境、写 reward、训 PPO。4,096 个并行仿真，约 5.7 GPU-hours，标注 Robust spin。</li>
+    <li><b>每格底部小字：</b>控制 60 Hz、物理 240 Hz。都是仿真，没有上真机。</li>
+    <li><b>下排魔方：</b>左边两只手照脚本拧两步；右边一只手用训出来的 policy 解 <code>U F L</code> 三步打乱。</li>
+  </ol>
+</section>
+
+<section id="l2">
+  <p class="eyebrow">Level 2 · Stages</p>
+  <h2>先懂手和 RL，再看 agent 的四条路线</h2>
+  <div class="flow"><pre>
+flowchart TD
+  S1["<b>1 · 手和电机</b><br/><span class='ex'>22 个目标角</span>"] --> S2["<b>2 · RL 教会手指</b><br/><span class='ex'>转 3 圈再停稳</span>"]
+  S2 --> S3["<b>3 · 路线 A</b><br/><span class='ex'>插笔筒 80%</span>"]
+  S2 --> S4["<b>4 · 路线 B</b><br/><span class='ex'>0.1 s 重选一次</span>"]
+  S2 --> S5["<b>5 · 路线 C</b><br/><span class='ex'>只说 grasp</span>"]
+  S2 --> S6["<b>6 · 路线 D</b><br/><span class='ex'>agent 训 PPO</span>"]
+  click S1 href "#stage-1"
+  click S2 href "#stage-2"
+  click S3 href "#stage-3"
+  click S4 href "#stage-4"
+  click S5 href "#stage-5"
+  click S6 href "#stage-6"
+  </pre></div>
+  <p class="flow-hint">点击 stage 展开 Level 3 细节。只想看 agent 的话，从 3 开始。</p>
+</section>
+
+<section id="l3">
+  <div class="l3-head">
+    <div><p class="eyebrow">Level 3 · Details</p><h2>每个 stage 的细节</h2></div>
+    <button type="button" class="ghost" id="expand-all">全部展开</button>
+  </div>
+
+  <details class="stage" id="stage-1">
+    <summary>
+      <span class="stage-n">Stage 1</span>
+      <span class="stage-name">手和电机：一个“动作”到底是什么</span>
+      <span class="stage-io">想让手指怎样 → 每个关节的目标角度 → 力</span>
+    </summary>
+    <div class="stage-body">
+      <figure class="paper-fig">
+        <div class="mat"><img src="2026-12-15-RUA-DexHands/pyrua-fig1e.jpg" alt="一排灵巧手渲染图：Sharpa、DexHand021、Orca、Allegro、Revo2、Ability、LEAP、RH5DG2、RH56DFX、Shadow、Schunk、Wuji，以及真机 Sharpa Wave SE 和 Wuji Hand 2"></div>
+        <figcaption><b>PyRUA-Dex Fig. 1(e)</b>（作者原图，裁剪）benchmark 里的 12 种手和两种真机手，能驱动的关节从 6 到 22 个。</figcaption>
+      </figure>
+      <div class="flow"><pre>
+flowchart LR
+  a["<b>目标角</b><br/>手指再弯一点"] --> b["<b>电机</b><br/>差得越多，越用力"]
+  b --> c["<b>碰到笔</b><br/>关节走不到目标"]
+  c -->|"差多少 = 压多紧"| a
+      </pre></div>
+      <ul class="tight">
+        <li><b>动作 = 目标角，不是力。</b>力来自“目标和实际差多少”。想压紧，就把目标设到笔的里面去。</li>
+        <li><b>所以没有触觉也能猜到碰没碰：</b>关节明显落后于目标，多半是被东西挡住了。Wuji Hand 2 没有指尖传感器，PyRUA-Dex 就这样判断接触。</li>
+        <li><b>难在哪：</b>夹爪是一个数；手是 12–22 个数，还要决定哪根手指先松、哪根先接。</li>
+      </ul>
+      <div class="table-wrap">
+        <table class="grid">
+          <tr><th>手</th><th>关节</th><th>指尖感觉</th><th>这页谁在用</th></tr>
+          <tr><td><b>Sharpa Wave</b></td><td>22</td><td>有：力和接触点</td><td>转笔、PyRUA-Dex、DaP、RoboPSer</td></tr>
+          <tr><td><b>Wuji</b></td><td>20</td><td>Hand 2 没有</td><td>CurrentDojo、PyRUA-Dex</td></tr>
+          <tr><td><b>Allegro</b></td><td>16</td><td>没有</td><td>DexJoCo、AGenCode；113 篇论文里 35 篇用它</td></tr>
+          <tr><td><b>LEAP</b></td><td>16</td><td>—</td><td>AGenCode 真机、RoboPSer</td></tr>
+          <tr><td><b>XHand</b></td><td>12</td><td>有</td><td>AGenCode 抓取</td></tr>
+        </table>
+      </div>
+      <p class="note">来源：PyRUA-Dex §5；CurrentDojo §3.2；2607.04940 §III（XHand）；灵巧手综述 §III。“—” 是读到的材料里没说。</p>
+      <div class="on-example">
+        <p class="eyebrow ex-label">Running example 在这一步</p>
+        <p>转笔的 policy 每秒出 60 次动作，每次 <span class="ex">22 个数</span>，每个关节的目标最多挪 <span class="ex">0.03 rad（约 1.7°）</span>。repo 里就两行：</p>
+        <pre class="code">self.targets = (self.targets + self.cfg.action_scale * self.action).clamp(lo, hi)
+self.robot.set_joint_position_target(self._to_isaac(self.targets))</pre>
+      </div>
+    </div>
+  </details>
+
+  <details class="stage" id="stage-2">
+    <summary>
+      <span class="stage-n">Stage 2</span>
+      <span class="stage-name">RL 怎么教会手指</span>
+      <span class="stage-io">仿真环境 + 打分规则 → 一个小网络，每秒出 60 次动作</span>
+    </summary>
+    <div class="stage-body">
+      <ul class="tight">
+        <li><b>Why：</b>“哪根手指什么时候松”没人写得清楚；但“笔转了多少、掉没掉”很好打分。RL 就是试错，留下得分高的。</li>
+        <li><b>主流配方：</b>综述统计的 113 篇里，60 篇靠 reward 学，其中 49 篇用 PPO；并行环境数的中位数是 8,192（写明了的 32 篇）。</li>
+      </ul>
+      <div class="flow"><pre>
+flowchart TD
+  E["<b>几千只仿真手同时试</b><br/><span class='ex'>4,096 只手，各一支笔</span>"] --> R["<b>打分</b><br/><span class='ex'>转得多加分，掉了重罚</span>"]
+  R --> U["<b>PPO</b><br/>得分高的动作多做一点"]
+  U --> E
+  U --> TE["<b>Teacher</b><br/>看得到笔的真实位置"]
+  TE --> ST["<b>Student</b><br/>只看相机、关节、触觉"]
+  ST --> RE["<b>真机</b>"]
+      </pre></div>
+      <p class="note">上面的环是训练；下面一条是上真机的常见做法：真机量不到的东西（笔的准确位置、速度、摩擦），先让 teacher 看着学，再教给 student。113 篇里 23 篇这样做。</p>
+      <h3>把转笔的环境拆开看</h3>
+      <div class="table-wrap">
+        <table class="grid">
+          <tr><th>部分</th><th>白话</th><th>转笔里的值</th></tr>
+          <tr><td><b>看什么</b>（observation）</td><td>手的姿势、笔的位置和速度、每个指尖离笔多远、哪根手指碰着</td><td><span class="ex">130 个数</span></td></tr>
+          <tr><td><b>做什么</b>（action）</td><td>每个关节的目标挪一点</td><td><span class="ex">22 个数，60 Hz</span></td></tr>
+          <tr><td><b>加分</b></td><td>转过的角度；每转 90° 一次奖；转满并停稳一次大奖</td><td><span class="ex">权重 1 / 5 / 50</span></td></tr>
+          <tr><td><b>扣分</b></td><td>笔掉了；动作抖；笔歪；太用力</td><td><span class="ex">50 / 0.1 / 0.2 / 0.05</span></td></tr>
+          <tr><td><b>算掉</b></td><td>下沉 3 cm，或偏 6 cm，或歪 45°</td><td>这一局结束</td></tr>
+          <tr><td><b>故意打乱</b>（domain randomization）</td><td>每局换一点重量和摩擦，免得只会一种笔</td><td><span class="ex">重量 ±15%，摩擦 ±10%</span></td></tr>
+        </table>
+      </div>
+      <p class="note">来自 dexterous-astra 的 <code>pen_env.py</code> 和 <code>env_cfg.json</code>。repo 没放 reward 的代码，加分和扣分的含义是我从权重的名字（<code>w_rot</code>、<code>w_milestone</code>、<code>w_drop</code>…）读出来的。</p>
+      <div class="on-example">
+        <p class="eyebrow ex-label">RL 会钻空子</p>
+        <p>最好的一版转得不错，但用户发现<span class="ex">无名指全程没碰过笔</span>，原来的验收规则（三根手指里有两根在动就行）却让它过了。于是加了一条：四根手指都要参与。打分里没写的，它不会替你做。（<code>acceptance.json</code>）</p>
+      </div>
+      <h3>仿真里会了，真机为什么还是不会</h3>
+      <figure class="paper-fig">
+        <div class="mat"><img src="2026-12-15-RUA-DexHands/pser-fig2b.jpg" alt="真机 Sharpa 手转笔的四组连续帧：Thumb-Around、Sonic、Pass-V-R、Pass-V-NR"><img src="2026-12-15-RUA-DexHands/pser-fig2c.jpg" alt="十个小图，横轴 Direct、S1、S2、S3，成功率从 0% 升到 90–100%"></div>
+        <figcaption><b>RoboPSer Fig. 2(B, C)</b>（作者原图，裁剪）上：真机转笔。下：十个任务，每加一步的成功率。</figcaption>
+      </figure>
+      <p class="eyebrow">怎么读这张图</p>
+      <ol class="read">
+        <li><b>横轴 Direct：</b>仿真训好直接上真机。紫色虚线（成功率）全部从 0% 开始，校准过电机和延迟也一样。</li>
+        <li><b>S1：</b>人看录像指出哪里坏了，在真机上小范围调，先成功几次。</li>
+        <li><b>+S2：</b>用这些真机数据修仿真器的接触模型，再在仿真里训。</li>
+        <li><b>+S3：</b>在真机上继续 RL，只学一个小修正。十个任务都到 90–100%。</li>
+      </ol>
+    </div>
+  </details>
+
+  <details class="stage" id="stage-3">
+    <summary>
+      <span class="stage-n">Stage 3</span>
+      <span class="stage-name">路线 A · EEF as action：agent 自己出每一步</span>
+      <span class="stage-io">当前图 + 关节读数 → 手腕位姿 + 手指姿势，执行，再看</span>
+    </summary>
+    <div class="stage-body">
+      <div class="flow"><pre>
+flowchart LR
+  o["<b>看</b><br/>图 + 关节读数"] --> t["<b>想</b><br/><span class='ex'>6–42 秒</span>"]
+  t --> m["<b>动</b><br/>手腕 + 手指"]
+  m -->|"到没到、哪个关节卡住"| o
+      </pre></div>
+      <h3>它每次写出来的就是这 22 个数</h3>
+      <div class="vec" aria-label="DexJoCo 的一行动作：3 个位置，3 个旋转，16 个手指关节目标">
+        <span class="w" style="--n:3"><b>x y z</b>手腕位置</span><span class="w" style="--n:3"><b>rx ry rz</b>手腕朝向</span><span class="f" style="--n:4"><b>ff0–3</b>食指</span><span class="f" style="--n:4"><b>mf0–3</b>中指</span><span class="f" style="--n:4"><b>rf0–3</b>无名指</span><span class="f" style="--n:4"><b>th0–3</b>拇指</span>
+      </div>
+      <p class="note">DexJoCo 的单臂 + Allegro 手。一次可以写 1–30 行，每秒执行 30 行，所以想一次最多管 1 秒（2610.22471 附录 C.6）。EEF 只覆盖前 6 个数，手指那 16 个数才是和夹爪不同的地方。</p>
+      <h3>手指这一段，可以说得粗，也可以说得细</h3>
+      <div class="table-wrap">
+        <table class="grid">
+          <tr><th>agent 怎么说</th><th>谁算关节角</th><th>实测</th></tr>
+          <tr><td><b>逐个关节</b>：“食指第二节 0.8 rad”</td><td>agent 自己</td><td>食指点到一个位置：Wuji <span class="ex">44/100</span>，Sharpa <span class="ex">59/100</span></td></tr>
+          <tr><td><b>指尖去哪</b>：“食指尖到这个点”</td><td>IK 求解器</td><td>同一题：<span class="ex">100/100</span>，<span class="ex">82/100</span>；但 Allegro 没变好（15/100，对 17/81）</td></tr>
+          <tr><td><b>现成的抓取脚本</b>：“抓”</td><td>人事先写好</td><td>抓毛绒玩具：agent 自己写 <span class="ex">0/3</span>，人写好给它用 <span class="ex">3/3</span></td></tr>
+        </table>
+      </div>
+      <p class="note">前两行：<a href="https://github.com/Harbara-Ai/DexISA_v2">DexISA_v2</a>，仿真、手掌固定、小模型 GPT-5.6 Luna，是 09-28 的进度快照（781/800 局）。第三行：2610.22471 附录 E.6，真机 Wuji 手。表里第一列的引号是我的举例。</p>
+      <figure class="paper-fig">
+        <div class="mat"><img src="2026-12-15-RUA-DexHands/sense-fig18.jpg" alt="左：GPT-6 Astra 自己写的抓取代码，手合上但没抓起玩具，0/3；右：人写的抓取脚本，3/3"></div>
+        <figcaption><b>Has GPT-6-Astra Achieved Embodied Intelligence? Fig. 18(a, b)</b>（作者原图，裁剪）左边手合上了，玩具没起来。右边换成人写的抓取脚本。</figcaption>
+      </figure>
+      <h3>agent 没有手感，怎么知道夹没夹住</h3>
+      <ul class="tight">
+        <li><b>工具把“卡住”说出来：</b>有个开源 harness 的 <code>dexjoco_hand</code> 会回报 <code>blocked_joints</code>，也就是离目标还差 0.15 rad 以上的关节，通常是手指碰到东西了。</li>
+        <li><b>多看一眼：</b>GPT-6.2 有一次先转动腕部相机，把指尖和灯泡边缘同时放进画面，再去捏。</li>
+        <li><b>常见的错：</b>没确认就当成功。Neon 看图认为笔夹稳了；GPT-6.2 杯子刚像是碰到桶底就松手，杯子倒了。</li>
+      </ul>
+      <p class="note"><a href="https://github.com/ryan-seungyong-lee/dexjoco-agent-policy">dexjoco-agent-policy</a> 的 README 和 <code>tools.py</code>；CurrentDojo §5.1、§5.3。</p>
+      <div class="on-example">
+        <p class="eyebrow ex-label">Running example 在这一步</p>
+        <p>插笔筒：给手腕一个位姿，再给 <span class="ex">20 个关节角或一个预设手型</span> → 捏住白色橡胶段 → 抬起，看图确认 → 移到笔筒上方，笔尖朝下 → 松开。GPT-6.2 Astra <span class="ex">80%</span>，Fable 5.2 <span class="ex">20%</span>，Gemini 4 Neon <span class="ex">0%</span>。</p>
+      </div>
+    </div>
+  </details>
+
+  <details class="stage" id="stage-4">
+    <summary>
+      <span class="stage-n">Stage 4</span>
+      <span class="stage-name">路线 B · Code as policy：先写好程序，上机时不用语言模型</span>
+      <span class="stage-io">任务 + 仿真器 → 反复写、跑、改 → 一份冻结的 Python</span>
+    </summary>
+    <div class="stage-body">
+      <figure class="paper-fig">
+        <div class="mat"><img src="2026-12-15-RUA-DexHands/pyrua-fig2.jpg" alt="PyRUA-Dex 流程：输入、Stage 1 八个 agent 探索、Stage 2 一个 agent 改进、冻结程序；下面一条是 real-to-sim 和 sim-to-real"></div>
+        <figcaption><b>PyRUA-Dex Fig. 2</b>（作者原图）任务：两把螺丝刀放进盒子，锤子敲一下木块，再把锤子放回去。</figcaption>
+      </figure>
+      <p class="eyebrow">怎么读这张图</p>
+      <ol class="read">
+        <li><b>左栏 Inputs：</b>程序能用相机、关节、触觉。物体真实位置和仿真器状态不给。</li>
+        <li><b>中左 Exploration：</b>8 个 agent 同时试，试坏了退回存档点重来，谁做成一步就写进 shared memory。</li>
+        <li><b>中右 Refinement：</b>1 个 agent 专修最弱的一步。“敲木块”从 32 局成 4 局修到 17 局。</li>
+        <li><b>右栏 Frozen program：</b>每一步都是“量、做、检查”，没成就再来一遍。注释写着 no language model。</li>
+        <li><b>底栏：</b>先按真机校准仿真，程序在仿真里写完，原样上真机；真机暴露的问题写回仿真。</li>
+      </ol>
+      <h3>程序长什么样</h3>
+      <pre class="code">def grasp(codebox, context):
+    tool = codebox.locate("screwdriver")          # measure
+    codebox.move_to("right", grasp_point(tool))   # act
+    codebox.close("right")
+    if not codebox.holding("right"):              # check
+        return Outcome(False, "not held")
+    return Outcome(True, "held")</pre>
+      <p class="note">PyRUA-Dex 项目页给的模板，真实的程序长得多（图里这个任务 2,241 行）。<code>close</code> 会一直合到碰住为止，<code>holding</code> 用指尖触觉或关节滞后来判断。一套函数能驱动 6 到 22 个关节的手，是因为它按“弯、卷、张开”给关节分组，不让 agent 写关节角。</p>
+      <h3>更底层的写法：连手指的力都自己算</h3>
+      <figure class="paper-fig">
+        <div class="mat"><img src="2026-12-15-RUA-DexHands/agen-fig2.jpg" alt="AGenCode 两个案例：左边 XHand 抓取，右边 Allegro 手内旋转，各四步循环"></div>
+        <figcaption><b>AGenCode Fig. 2</b>（作者原图）agent 怎么一轮轮改控制器。看右半边 In-hand manipulation。</figcaption>
+      </figure>
+      <p class="eyebrow">怎么读这张图（右半边）</p>
+      <ol class="read">
+        <li><b>Find failures：</b>转方块时，后面那根手指一抬，方块 3 步之内倒转 0.35 rad，卡住。</li>
+        <li><b>Explain the cause：</b>压在平面上的力会把方块往回拧；压在圆柱上不会，所以之前没发现。</li>
+        <li><b>Add a fix：</b>加一个反方向的切向力去抵消，再让手指避开棱角。</li>
+        <li><b>Evaluate and recheck：</b>四种形状一起重测。最后是一个控制器、50 个参数，没有神经网络。</li>
+      </ol>
+      <figure class="paper-fig">
+        <div class="mat media-row">
+          <figure><video src="2026-12-15-RUA-DexHands/web-agen-ball.mp4" autoplay muted loop playsinline controls></video><figcaption>AGenCode · LEAP 手转网球 · 真机</figcaption></figure>
+          <figure><video src="2026-12-15-RUA-DexHands/web-cube-sim.mp4" autoplay muted loop playsinline controls></video><figcaption>@ZeYanjie · 双手解魔方 · 仿真</figcaption></figure>
+        </div>
+        <figcaption>左：<a href="https://agencodeweb.github.io">项目页</a>，上机的是写出来的代码。右：<a href="https://x.com/ZeYanjie/status/2098118164626501669">X，09-10</a>，页面标注 MuJoCo 接触驱动、10 步、固定打乱；控制方法没有公开，不能确定是脚本还是别的。</figcaption>
+      </figure>
+      <div class="on-example">
+        <p class="eyebrow ex-label">Running example 在这一步</p>
+        <p>转笔的 zero-shot 脚本：每 <span class="ex">0.1 秒</span>在仿真里试 <span class="ex">128 种手指动作 × 3 轮</span>，往前看 0.4 秒，挑转得最多又没掉的执行。它靠暂停仿真来换思考时间，真机上笔不会等。</p>
+      </div>
+      <p class="note"><code>mpc_pen.py</code>：“The actor pauses simulation while awaiting a plan”。“真机上不会等”是我的推断，作者没有上真机。</p>
+    </div>
+  </details>
+
+  <details class="stage" id="stage-5">
+    <summary>
+      <span class="stage-n">Stage 5</span>
+      <span class="stage-name">路线 C · 交出接触：agent 说大意，另一个东西管手指</span>
+      <span class="stage-io">粗略轨迹 + 一个词（grasp、press）→ 精确的手指动作</span>
+    </summary>
+    <div class="stage-body">
+      <figure class="paper-fig">
+        <div class="mat"><img src="2026-12-15-RUA-DexHands/dexs0-fig2.jpg" alt="Dex-S0：左边 GPT-6 Astra 或 Claude Opus 给出轨迹和 skill token，中间 Dex-S0 根据深度和关节修正，右边手按下喷头"></div>
+        <figcaption><b>Dex-S0 Fig. 2</b>（作者原图，Amazon FAR）紫色是语言 agent，蓝色是学过的手部控制器。</figcaption>
+      </figure>
+      <p class="eyebrow">怎么读这张图</p>
+      <ol class="read">
+        <li><b>紫框 Behavior Policy：</b>agent 看头部和腕部的图，给两样东西：手接下来 2 秒大概怎么走（Trajectory），做什么（Skill Token）。</li>
+        <li><b>蓝框 Dex-S0：</b>从粗轨迹出发，一步步改成附近可行的动作（t = 0 → ½ → 1）。手指从噪声生成，agent 不管。</li>
+        <li><b>下方 Depth + Proprio：</b>它只看腕部深度和关节角，不依赖外部相机摆在哪。</li>
+        <li><b>右边虚线：</b>只执行前 0.5 秒，再看一次。</li>
+      </ol>
+      <h3>一次真实的对话</h3>
+      <figure class="paper-fig">
+        <div class="mat"><img src="2026-12-15-RUA-DexHands/dexs0-fig9.jpg" alt="上排四张相机图；下面左栏是 agent 收到的文字，右栏是它的回答：skill grasp，mid xyz，end xyz，done false"></div>
+        <figcaption><b>Dex-S0 Fig. 9</b>（作者原图）喷漆任务第 5 轮。右栏是 GPT-6 Astra 的全部输出：<code>skill grasp</code>，1 秒后和 2 秒后手在哪（厘米）。一个手指关节都没有提。</figcaption>
+      </figure>
+      <figure class="paper-fig">
+        <div class="mat media-row">
+          <figure><video src="2026-12-15-RUA-DexHands/web-spray-alone.mp4" autoplay muted loop playsinline controls></video><figcaption>GPT-6 Astra 自己来</figcaption></figure>
+          <figure><video src="2026-12-15-RUA-DexHands/web-spray-dexs0.mp4" autoplay muted loop playsinline controls></video><figcaption>同一个 agent + Dex-S0</figcaption></figure>
+        </div>
+        <figcaption><b>项目页</b> <a href="https://dexs0.com">On the real robot</a>：喷橄榄油。左边把瓶子碰倒了；右边握住并拿起来。</figcaption>
+      </figure>
+      <h3>管手指的“另一个东西”，有三种</h3>
+      <div class="table-wrap">
+        <table class="grid">
+          <tr><th></th><th>手指动作从哪来</th><th>agent 给什么</th><th>成绩</th></tr>
+          <tr><td><b>Dex-S0</b><br><span class="muted">11-27</span></td><td>每个 skill 约 50 段示范训出的小模型</td><td>skill 名 + 粗轨迹</td><td>真机 5 个任务都 ≥ 4/5</td></tr>
+          <tr><td><b>REVEAL</b><br><span class="muted">12-10</span></td><td>RL 训的 teacher → student</td><td>往哪边转、转多久；看到六点后说“就是这面”</td><td>真机 87.5%，最强 baseline 66.25%</td></tr>
+          <tr><td><b>Dataset as Policy</b><br><span class="muted">12-09</span></td><td>300 小时遥操作切成的 211,647 个接触片段</td><td>选哪段、放在物体哪里，缺的自己写代码</td><td>真机 80%，没有片段 18%</td></tr>
+        </table>
+      </div>
+      <div class="flow"><pre>
+flowchart LR
+  q["<b>指令</b><br/><span class='ex'>给我看六点那面</span>"] --> v["<b>agent</b><br/>转哪边？约 5 秒一答"]
+  v --> h["<b>本地 policy</b><br/>等回答时稳住骰子"]:::win
+  h -->|"新的一面"| v
+      </pre></div>
+      <p class="note">REVEAL 的分工。五根手指自己就挡住了相机，所以 agent 的价值是决定“往哪边转才看得到”。</p>
+      <figure class="paper-fig">
+        <div class="mat"><img src="2026-12-15-RUA-DexHands/dap-fig2.jpg" alt="DaP 三部分：A 按指尖力把示范切成片段并连成图，B 用视觉和触觉调整片段，C agent 组合成八步任务"></div>
+        <figcaption><b>Dataset as Policy Fig. 2</b>（作者原图）把遥操作数据当成“手指动作的函数库”。</figcaption>
+      </figure>
+      <p class="eyebrow">怎么读这张图</p>
+      <ol class="read">
+        <li><b>A · 1→2：</b>指尖力超过 1 N 算碰到，掉回 1 N 以下算松开。按这两个时刻切出 grasp、manipulation、release。</li>
+        <li><b>A · 3：</b>前一段结束时手里拿的东西，和后一段开始时一样，就能接起来。粗线是一个新任务的走法。</li>
+        <li><b>B：</b>相机定手腕放哪，触觉定手指合多紧，没压实就换个位置重试。</li>
+        <li><b>C：</b>八步任务，圆点是片段，<code>&lt;/&gt;</code> 是 agent 写的代码。搅拌和放回没有示范，就写代码。</li>
+      </ol>
+      <div class="on-example">
+        <p class="eyebrow ex-label">Running example 在这一步</p>
+        <p>拿起一支笔（Dex-S0 真机）：agent 自己 <span class="ex">4/5</span>，加 Dex-S0 也是 <span class="ex">4/5</span>，因为笔怎么捏都行。换成要捏准的小番茄：<span class="ex">1/5 → 5/5</span>。接触越挑剔，路线 C 越值。</p>
+      </div>
+    </div>
+  </details>
+
+  <details class="stage" id="stage-6">
+    <summary>
+      <span class="stage-n">Stage 6</span>
+      <span class="stage-name">路线 D · Agent 当 RL 工程师</span>
+      <span class="stage-io">一句话 → 仿真环境 + reward + 训练 → 会转笔的网络</span>
+    </summary>
+    <div class="stage-body">
+      <pre class="code wrap">Implement pen spinning with a dexterous hand. Use Isaac Lab for RL training, use the Sharpa hand, and create the pen mesh yourself. Give me a trained RL policy and a visualization video. You are free to search the web and download papers or anything else you need.</pre>
+      <p class="note">Chengyang Li 给 GPT-6 Astra 的全部 prompt。自己跑了一天半（含训练），交出 policy 和视频，就是页首右边那段。来源：<a href="https://wentao.live/blog/astra-and-beyond/">Wentao Zhu 的 blog</a>，09-15。</p>
+      <div class="flow"><pre>
+flowchart TD
+  a["<b>搭环境</b><br/><span class='ex'>手、笔、怎么算掉</span>"] --> b["<b>写 reward</b><br/><span class='ex'>转角、掉笔、停稳</span>"]
+  b --> c["<b>训 PPO</b><br/><span class='ex'>4,096 只手</span>"]
+  c --> d["<b>看视频和曲线</b><br/><span class='ex'>无名指没动</span>"]
+  d -->|"改 reward，接着上次训"| b
+  d --> e["<b>冻结的 policy</b><br/><span class='ex'>3 圈 + 停稳</span>"]:::win
+      </pre></div>
+      <ul class="tight">
+        <li><b>这个循环的痕迹</b>留在 dexterous-astra 里：最终的网络接着训了三轮，第二轮加上“拇指要腾空”“每根手指都要出力”。</li>
+        <li><b>比盲目搜参数省：</b>ACTA 让 agent 调一只手内转方块的 RL 配置，63 次训练就超过 random search 和 Bayesian optimization 的 180 次（得分 0.197，对 0.233 和 0.215，越低越好）。</li>
+        <li><b>给了 GPU 和 RL 库，agent 才会选这条路：</b>Embodied First Exam 的人形足球赛，20 次里有 17 次去训 policy，赢的 4 场全是训出来的；只给 CPU 时一场没赢。</li>
+      </ul>
+      <p class="note">ACTA：2612.22550 Table 3，仿真。足球：2611.12177 Fig. 18(b)，任务不是灵巧手，用来说明 agent 会怎么选。</p>
+      <div class="on-example">
+        <p class="eyebrow ex-label">Running example 在这一步</p>
+        <p>同一支笔、同一个 Astra：自己写脚本是 <span class="ex">Fragile spin</span>，去训 PPO 是 <span class="ex">Robust spin</span>，约 5.7 GPU-hours。两个都停在仿真。真机转笔要再加 Stage 2 的那几步，RoboPSer 里有人参与。</p>
+      </div>
+    </div>
+  </details>
+
+  <details class="recap">
+    <summary>Recap：两件事覆盖了哪些 idea</summary>
+    <div class="table-wrap">
+      <table class="grid">
+        <tr><th>Idea</th><th>笔的例子里在哪体现</th></tr>
+        <tr><td>动作 = 关节目标角；落后于目标 = 碰到了</td><td>Stage 1：22 个数，每次最多挪 0.03 rad</td></tr>
+        <tr><td>Reward、domain randomization、钻空子</td><td>Stage 2：130 个数的观察；无名指没碰过笔</td></tr>
+        <tr><td>Sim-to-real gap</td><td>Stage 2：十种转法直接上真机都是 0/50，三步之后 90–100%</td></tr>
+        <tr><td>EEF as action 的上限</td><td>Stage 3：插笔筒 80%；转一圈不到 1 秒，来不及想</td></tr>
+        <tr><td>Code as policy</td><td>Stage 4：脚本每 0.1 秒重选动作，转得脆</td></tr>
+        <tr><td>Agent + 手部控制器</td><td>Stage 5：捏笔不需要，捏番茄就需要</td></tr>
+        <tr><td>Agent 训 RL</td><td>Stage 6：一句 prompt，一天半，学会转笔</td></tr>
+      </table>
+    </div>
+  </details>
+</section>
+
+<section id="results">
+  <p class="eyebrow">Results</p>
+  <h2>慢而准的事 agent 已经能做；越快、越挑接触，越要把手指交出去</h2>
+  <p><a href="#exp-1">E1</a> 在线控制还是写成程序 → <a href="#exp-2">E2</a> 真机直接控制到哪一步 → <a href="#exp-3">E3</a> 加手部控制器 → <a href="#exp-4">E4</a> 加人手片段 → <a href="#exp-5">E5</a> 代码对 RL → <a href="#exp-6">E6</a> RL 上真机。比的都是成功率；手、任务、模型各不相同，<b>只能在一个实验内部比</b>。</p>
+
+  <div class="exp" id="exp-1">
+    <h3><span class="exp-n">E1</span>同一个模型，边看边控制，还是提前写成程序？<span class="exp-src">PyRUA-Dex §4.5</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-15-RUA-DexHands/pyrua-fig3.jpg" alt="三联图：(a) Bench2Dex 得分排行，(b) 成功率对阶段完成率，(c) 成功率对步数预算，online agent 的折线在 10 倍预算时追平"></div>
+      <figcaption><b>PyRUA-Dex Fig. 3</b>（作者原图）看 (c)：红点是冻结的程序，折线是在线的 GPT-6 Astra。</figcaption>
+    </figure>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>写成程序更好，也更省。</b>正常步数下 61.5% 对 25.6%；在线 agent 要 10 倍步数才追平，每局 33.7M tokens，程序是 0。</dd></div>
+      <div><dt>在故事里</dt><dd>路线 B 对路线 A 最直接的一次对比。但换到 DexJoCo 差距很小：81.0% 对 78.2%。</dd></div>
+      <div><dt>指标</dt><dd>完成全部阶段并满足最终条件，且不超步数。(c) 图是 78 局。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight"><li>仿真，26 个双手任务，12 种手，测试布局开发时没见过。</li><li>在线 agent 读过示范，程序没用示范；程序开发时能查询仿真器的阶段计数。</li><li>开发成本：每个任务中位数 427M + 214M tokens。</li></ul></dd></div>
+    </dl>
+  </div>
+
+  <div class="exp" id="exp-2">
+    <h3><span class="exp-n">E2</span>真机上，LLM 直接控制灵巧手做到哪了？<span class="exp-src">CurrentDojo Table 5 + X</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-15-RUA-DexHands/dojo-tab5.jpg" alt="表：GPT-6.2 Astra、Gemini 4 Neon、Claude Fable 5.2 在放瓶子、插笔、拧灯泡上的成功率和进度"></div>
+      <figcaption><b>CurrentDojo Table 5</b>（作者原图）SR = 完全成功，MP = 平均进度。看中间一行 Pen insertion。</figcaption>
+    </figure>
+    <div class="table-wrap">
+      <table class="grid">
+        <tr><th>三个手部任务平均</th><th>成功率</th><th>每次调用</th><th>来源</th></tr>
+        <tr><td>GPT-6.2 Astra</td><td>66.7%</td><td>42.50 s</td><td>论文，X</td></tr>
+        <tr><td><b>GPT-6.3 Astra</b></td><td><b>86.7%</b></td><td><b>6.35 s</b></td><td>X，12-12，论文里还没有</td></tr>
+      </table>
+    </div>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>成功率更高，也快了 6 倍多，</b>但 6 秒离转笔一圈的 0.7 秒仍差约 8 倍。</dd></div>
+      <div><dt>在故事里</dt><dd>路线 A 的上限在往上走。三个模型在夹爪桌面任务上差不多，换成手就拉开：桌面进度差 14 分，手差 33 分。</dd></div>
+      <div><dt>指标</dt><dd>插笔满分：左手捏住白色橡胶段，笔尖朝下放进笔筒并松开；拿起来只算 25 分。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight"><li>Tianji 双臂 + Wuji 手；agent 给手腕位姿，加 20 个关节角或一个预设手型。</li><li>论文没写每个手部任务试了几次；成功率都是 20% 的倍数，推断次数很少。</li><li>GPT-6.3 的数来自作者自己的 X 视频，没有论文。</li></ul></dd></div>
+    </dl>
+  </div>
+
+  <div class="exp" id="exp-3">
+    <h3><span class="exp-n">E3</span>下面垫一个手部控制器，有多大用？<span class="exp-src">Dex-S0 §IV-D</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-15-RUA-DexHands/dexs0-fig8.jpg" alt="柱状图：鸭子 60 对 100，笔 80 对 80，番茄 20 对 100，喷油 0 对 80，夹子 0 对 80"></div>
+      <figcaption><b>Dex-S0 Fig. 8</b>（作者原图）浅蓝：GPT-6 Astra 自己。深蓝：同一个 agent + Dex-S0。</figcaption>
+    </figure>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>越要精确接触，提升越大。</b>喷油、用夹子 0% → 80%；捏笔 80% → 80%，没有变化。</dd></div>
+      <div><dt>在故事里</dt><dd>路线 C 的证据：agent 缺的不是计划，是最后几厘米。去掉腕部深度或 skill 名，仿真平均从 93% 掉到 13% 和 7%。</dd></div>
+      <div><dt>指标</dt><dd>任务完成率，每个任务 5 次。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight"><li>真机，每个 skill 约 50 段遥操作数据训练。</li><li>测试用的就是训练时的物体，所以还没有证明能换新物体。</li></ul></dd></div>
+    </dl>
+  </div>
+
+  <div class="exp" id="exp-4">
+    <h3><span class="exp-n">E4</span>给写代码的 agent 一套人手动作，有多大用？<span class="exp-src">Dataset as Policy §3.2</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-15-RUA-DexHands/dap-fig4d.jpg" alt="柱状图：拧三种瓶盖、抓放、盐任务和平均；π0.5 全 0，RAX 只有抓放 90，DaP 90、40、90、100、80，平均 80"></div>
+      <figcaption><b>Dataset as Policy Fig. 4(D)</b>（作者原图，裁剪）RAX 就是没有片段、全靠自己写代码的 agent。</figcaption>
+    </figure>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>抓放不需要，拧瓶盖离不开。</b>抓放 90% 对 100%；拧瓶盖和八步任务，纯代码全是 0%，有片段 40–90%。</dd></div>
+      <div><dt>在故事里</dt><dd>纯 code as policy 卡在要几根手指配合的接触上。平均 18% → 80%。</dd></div>
+      <div><dt>指标</dt><dd>瓶盖完全拧下并拿在右手；八步要全部做完。每格 10 次。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight"><li>真机 Sharpa 双手；RAX 和 DaP 用同一个模型（Claude Opus 5.5）和同一套接口。</li><li>片段来自同一种手的数据集，换手要重新有数据。</li><li>π0.5 在同一数据集上 fine-tune，测的是它没见过的物体和场景。</li></ul></dd></div>
+    </dl>
+  </div>
+
+  <div class="exp" id="exp-5">
+    <h3><span class="exp-n">E5</span>agent 写的控制器，能比得上 RL 吗？<span class="exp-src">AGenCode §V</span></h3>
+    <figure class="paper-fig">
+      <div class="mat"><img src="2026-12-15-RUA-DexHands/agen-fig4.jpg" alt="四组柱状图：抓取 98.95 对 96.92，双手搬 97.19 对 79.42，手内旋转平均 94.4 对 68.4，人形控制"></div>
+      <figcaption><b>AGenCode Fig. 4</b>（作者原图）深色：代码。浅色：神经网络。看第三组 In-hand manipulation。</figcaption>
+    </figure>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>慢速、规则的手内旋转，代码不输 RL。</b>平均 94.4% 对 68.4%，但差距主要来自倒锥体（93.5% 对 0%）；方块和圆柱是 RL 略好。</dd></div>
+      <div><dt>在故事里</dt><dd>路线 B 的上限比想的高。代价：转得慢一半（旋转得分 151 对 309），关节更费力（1.36 对 0.88）。</dd></div>
+      <div><dt>指标</dt><dd>整局没掉、满足任务条件；4,096 个没见过的测试物体。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight"><li>仿真 Allegro 手；代码直接拿到物体位姿和接触力。</li><li>对手是 HORA 的第一阶段 policy，在同样的物体上训练。</li><li>真机另写了一版，只看关节历史，在 LEAP 手上转圆柱和灯泡；只有展示，没有成功率。真机抓取是 48/50（每个物体最多试 3 次）。</li></ul></dd></div>
+    </dl>
+  </div>
+
+  <div class="exp" id="exp-6">
+    <h3><span class="exp-n">E6</span>快动作：RL 在真机上能稳到什么程度？<span class="exp-src">RoboPSer Fig. 2</span></h3>
+    <div class="table-wrap">
+      <table class="grid">
+        <tr><th>真机转笔，10 个任务</th><th>直接搬过去</th><th>RoboPSer 三步之后</th></tr>
+        <tr><td>平均成功率</td><td>0%</td><td><b>98%</b>（每个都 ≥ 90%）</td></tr>
+        <tr><td>最长连续转</td><td>—</td><td>两个任务超过 20 分钟</td></tr>
+      </table>
+    </div>
+    <p class="note" style="margin-top:.4rem">按正文的数做的小表；逐任务曲线见 <a href="#stage-2">Stage 2</a> 的原图。</p>
+    <dl class="exp-notes">
+      <div><dt>说明什么</dt><dd><b>能稳，但要在真机上继续学。</b>只靠仿真，十个任务全是 0/50。</dd></div>
+      <div><dt>在故事里</dt><dd>路线 D 现在停在仿真；这篇说明从仿真到真机还差哪几步。</dd></div>
+      <div><dt>指标</dt><dd>完成一段规定的转动不掉；每个任务 50 次。</dd></div>
+      <div><dt>怎么评测</dt><dd><ul class="tight"><li>9 个任务在 Sharpa Wave，1 个在 LEAP；上机时只看关节，不用相机和触觉。</li><li>第一步要人看录像指出问题，不是全自动。</li></ul></dd></div>
+    </dl>
+  </div>
+</section>
+
+<section id="timeline">
+  <p class="eyebrow">Timeline · 近三个月</p>
+  <h2>谁在发什么，新的在前</h2>
+  <figure class="paper-fig">
+    <div class="mat media-row">
+      <figure><video src="2026-12-15-RUA-DexHands/web-wuji-stand.mp4" autoplay muted loop playsinline controls></video><figcaption>Wuji 手自己撑起来 · 真机 · 路线 A</figcaption></figure>
+      <figure><video src="2026-12-15-RUA-DexHands/web-dap-bottle.mp4" autoplay muted loop playsinline controls></video><figcaption>DaP 拧没见过的瓶盖 · 真机 · 路线 C</figcaption></figure>
+    </div>
+    <figcaption>左：<a href="https://x.com/frankzydou/status/2100754714971287557">X @frankzydou</a>，09-18，GPT-6 Astra 只看一个第三人称相机，断电后手还立着。右：<a href="https://jingliangli.com/DaP/">DaP 项目页</a>。</figcaption>
+  </figure>
+  <div class="table-wrap">
+    <table class="grid tl">
+      <tr><th>日期</th><th>工作</th><th>路线</th><th>一句话</th><th>在哪跑</th><th>读到什么程度</th></tr>
+      <tr><td>12-14</td><td><a href="https://arxiv.org/abs/2612.22550">ACTA</a></td><td>D</td><td>agent 调手内转方块的 RL 配置，训练次数是搜索法的 1/3</td><td>仿真</td><td>相关章节</td></tr>
+      <tr><td>12-13</td><td><a href="https://arxiv.org/abs/2612.20951">AGenCode</a></td><td>B</td><td>agent 写底层控制器，手内旋转不输 RL</td><td>仿真 + 部分真机</td><td>精读</td></tr>
+      <tr><td>12-12</td><td><a href="https://arxiv.org/abs/2612.19531">CurrentDojo</a>、<a href="https://x.com/Curr_Robotics/status/2131779023445594551">X</a></td><td>A</td><td>在真机灵巧手上横比 LLM，自称第一个</td><td>真机</td><td>精读</td></tr>
+      <tr><td>12-12</td><td><a href="https://arxiv.org/abs/2612.19876">Sys0.5</a></td><td>C</td><td>319k 参数的小执行器，补云端模型的延迟</td><td>仿真</td><td>摘要</td></tr>
+      <tr><td>12-10</td><td><a href="https://arxiv.org/abs/2612.16866">REVEAL</a></td><td>C</td><td>agent 决定怎么转骰子才看得到目标面</td><td>仿真 + 真机</td><td>相关章节</td></tr>
+      <tr><td>12-10</td><td><a href="https://arxiv.org/abs/2612.16579">REUSE</a></td><td>C</td><td>VLM 先判断现在的握法能不能用，不能再用 RL skill 换握</td><td>仿真</td><td>摘要</td></tr>
+      <tr><td>12-09</td><td><a href="https://arxiv.org/abs/2612.14378">Dataset as Policy</a></td><td>B + C</td><td>遥操作数据切成接触片段，agent 拼成新任务</td><td>真机</td><td>精读</td></tr>
+      <tr><td>11-30</td><td><a href="https://arxiv.org/abs/2611.41908">RoboPSer</a></td><td>RL</td><td>十种转笔，真机 0% → 98%</td><td>真机</td><td>主体前半</td></tr>
+      <tr><td>11-29</td><td><a href="https://arxiv.org/abs/2611.39288">DexMimicAnything</a></td><td>RL</td><td>一个 policy 跟踪各种人手动作，换新物体也行</td><td>仿真 + 真机</td><td>摘要</td></tr>
+      <tr><td>11-29</td><td><a href="https://arxiv.org/abs/2611.39453">Demo2Skill</a></td><td>B</td><td>第一人称视频 → 仿真里验证过的、agent 可调用的 skill</td><td>仿真 + 真机</td><td>摘要</td></tr>
+      <tr><td>11-27</td><td><a href="https://arxiv.org/abs/2611.38281">Dex-S0</a></td><td>C</td><td>agent 说大意，手部控制器管最后几厘米</td><td>仿真 + 真机</td><td>精读</td></tr>
+      <tr><td>11-24</td><td><a href="https://arxiv.org/abs/2611.33144">PyRUA-Dex</a></td><td>B</td><td>8 个 agent 一起探索，冻结成程序，会弹琴、写字、开盒</td><td>仿真 + 真机</td><td>精读</td></tr>
+      <tr><td>11-05</td><td><a href="https://arxiv.org/abs/2611.07881">TactileLab</a></td><td>RL</td><td>快速触觉仿真，让 RL 能用上触觉</td><td>仿真 + 真机</td><td>摘要</td></tr>
+      <tr><td>10-26</td><td><a href="https://github.com/ryan-seungyong-lee/dexjoco-agent-policy">dexjoco-agent-policy</a></td><td>A 对 B</td><td>同一任务上比两条路线的 harness，Claude Code 可跑；README 还没给结果</td><td>仿真</td><td>README、代码</td></tr>
+      <tr><td>10-15</td><td><a href="https://arxiv.org/abs/2610.22471">Has GPT-6-Astra…</a></td><td>A</td><td>DexJoCo 78.2%，Bench2Dex 25.6%；真机自己写抓取 0/3</td><td>仿真 + 真机</td><td>手的章节</td></tr>
+      <tr><td>09-17</td><td><a href="https://github.com/jianglongye/dexterous-astra">dexterous-astra</a></td><td>B 对 D</td><td>转笔和魔方，脚本版和 PPO 版都开源</td><td>仿真</td><td>代码</td></tr>
+      <tr><td>09-16</td><td><a href="https://x.com/walterzhu8/status/2100212420840989112">X @walterzhu8</a></td><td>D</td><td>一句 prompt，一天半，训出转笔 policy</td><td>仿真</td><td>X + blog</td></tr>
+      <tr><td>09-10</td><td><a href="https://x.com/ZeYanjie/status/2098118164626501669">X @ZeYanjie</a></td><td>未公开</td><td>双手解魔方，3.5k 赞</td><td>仿真</td><td>X + demo 页</td></tr>
+    </table>
+  </div>
+  <p class="note">X 帖是作者自己的展示，没有成功率。公司 blog（Figure、Tesla、Physical Intelligence 等）这次没搜到近两个月讲这个方向的文章。</p>
+</section>
+
+<section id="limits">
+  <p class="eyebrow">Limits</p>
+  <h2>局限和开放问题</h2>
+  <ul class="tight">
+    <li><b>没有一张公平的总表：</b>我没找到把四条路线放在同一只手、同一任务、同一模型上的比较。</li>
+    <li><b>真机次数少：</b>Dex-S0 每个任务 5 次，DaP 10 次；差一两次就是 10–20 个点。</li>
+    <li><b>持续用力仍是弱项：</b>PyRUA-Dex 自己写，agent 写动作写得好，写持续接触写得差；煎锅、双手倒水、拼图这三类，训练过的 policy 更好。</li>
+    <li><b>触觉很值钱：</b>PyRUA-Dex 真机有指尖触觉 78%，没有 53%。Allegro 和 Wuji Hand 2 就没有。</li>
+    <li><b>还没人做到：</b>agent 自己训 RL，再自己搬上真机灵巧手。我在这次检索里没有找到。</li>
+  </ul>
+</section>
+
+<section id="for-you">
+  <p class="eyebrow">For Robotic harness</p>
+  <h2>对我们有什么用</h2>
+  <ul class="tight">
+    <li><b>Runtime 加手时，接口别从关节角开始。</b>先给预设手型和指尖目标，工具返回里带上“哪些关节卡住了”。SO-101 的夹爪也能用同一招判断夹没夹住。</li>
+    <li><b>把手部控制器注册成一个 skill，</b>和 RPent 的 <code>VLA_ACT</code> 一样：agent 给 skill 名 + 粗轨迹，Supervisor 记录它改了多少。</li>
+    <li><b>想自己试，从 DexJoCo 开始：</b><code>dexjoco-agent-policy</code> 已经有路线 A 和 B 两种模式，Claude Code 验证过（Codex 作者说还没验证）；<code>dexterous-astra</code> 能直接跑转笔的 checkpoint。</li>
+  </ul>
+</section>
+
+</main>
+
+<footer><div class="frame">来源 <code>Robotic-harness/2026-12-15-RUA-DexHands.pdf</code>（PyRUA-Dex），其余见上方链接 · <a href="../../index.html">返回 Library</a></div></footer>
+
+<div class="lightbox" hidden><img alt=""></div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<script>
+(() => {
+  const root = document.documentElement;
+  const tok = name => getComputedStyle(root).getPropertyValue(name).trim();
+  const dark = () => root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  let seq = 0;
+
+  function setup() {
+    mermaid.initialize({
+      startOnLoad: false, securityLevel: "loose", theme: "base",
+      flowchart: { htmlLabels: true, curve: "basis", useMaxWidth: false, padding: 10, nodeSpacing: 36, rankSpacing: 46 },
+      themeVariables: {
+        darkMode: dark(), fontFamily: tok("--f-body"), fontSize: "15px",
+        background: tok("--surface"), mainBkg: tok("--surface"), primaryColor: tok("--surface"),
+        primaryTextColor: tok("--ink"), textColor: tok("--ink"), primaryBorderColor: tok("--accent"),
+        lineColor: tok("--muted"), clusterBkg: tok("--bg"), clusterBorder: tok("--rule"),
+        titleColor: tok("--muted"), edgeLabelBackground: tok("--surface")
+      }
+    });
+  }
+
+  async function draw(box) {
+    if (!box.dataset.src) {  // innerHTML keeps the <b>/<br/> label markup that textContent would drop
+      const t = document.createElement("textarea");
+      t.innerHTML = box.querySelector("pre").innerHTML;
+      box.dataset.src = t.value;
+    }
+    try {
+      const sc = document.createElement("div");
+      sc.className = "flow-scroller";
+      sc.innerHTML = (await mermaid.render("flow" + ++seq, box.dataset.src)).svg;
+      box.replaceChildren(sc);
+      scale(sc.querySelector("svg"));
+      const hint = document.createElement("p");
+      hint.className = "scroll-hint"; hint.setAttribute("aria-hidden", "true"); hint.textContent = "\u2190 \u6a2a\u5411\u6eda\u52a8 \u2192";
+      box.append(hint);
+      sc.addEventListener("scroll", () => fit(box), { passive: true });
+      fit(box);
+    } catch (err) {
+      box.innerHTML = "<pre></pre>";
+      box.firstChild.textContent = box.dataset.src;
+      console.error("flowchart failed to parse", err);
+    }
+    box.dataset.drawn = "1";
+  }
+  // Mermaid lays the chart out at natural size (useMaxWidth: false). The SVG then scales with
+  // the box through its viewBox, down to 70% of natural width; narrower boxes scroll it.
+  function scale(svg) {
+    const w = svg && (parseFloat(svg.getAttribute("width")) || (svg.viewBox.baseVal && svg.viewBox.baseVal.width));
+    if (!w) return;
+    svg.style.width = "100%"; svg.style.maxWidth = w + "px"; svg.style.minWidth = Math.round(w * 0.7) + "px"; svg.style.height = "auto";
+  }
+  function fit(box) {
+    const sc = box.querySelector(".flow-scroller");
+    const scrolls = !!sc && sc.scrollWidth > sc.clientWidth + 1;
+    box.classList.toggle("scrolls", scrolls);
+    box.classList.toggle("at-end", scrolls && sc.scrollLeft + sc.clientWidth >= sc.scrollWidth - 1);
+  }
+  // Mermaid cannot measure text inside a closed <details>, so draw a chart when it first shows.
+  async function drawShown() {
+    for (const box of document.querySelectorAll(".flow:not([data-drawn])"))
+      if (!box.closest("details:not([open])")) await draw(box);
+  }
+  async function redraw() {
+    setup();
+    document.querySelectorAll(".flow[data-drawn]").forEach(b => delete b.dataset.drawn);
+    await drawShown();
+  }
+
+  function openFromHash() {
+    const el = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+    if (el && el.tagName === "DETAILS" && !el.open) { el.open = true; el.scrollIntoView(); }
+  }
+
+  const expand = document.getElementById("expand-all");
+  expand?.addEventListener("click", () => {
+    const all = [...document.querySelectorAll("details.stage")];
+    const open = !all.every(d => d.open);
+    all.forEach(d => { d.open = open; });
+    expand.textContent = open ? "全部收起" : "全部展开";
+  });
+
+  const box = document.querySelector(".lightbox");
+  document.addEventListener("click", e => {
+    const img = e.target.closest(".paper-fig img");
+    if (img) { box.firstChild.src = img.src; box.firstChild.alt = img.alt; box.hidden = false; }
+    else if (e.target.closest(".lightbox")) box.hidden = true;
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") box.hidden = true; });
+
+  if (!window.mermaid) return;  // offline: the <pre> sources stay readable
+  addEventListener("hashchange", openFromHash);
+  addEventListener("resize", () => document.querySelectorAll(".flow[data-drawn]").forEach(fit));
+  document.addEventListener("toggle", e => { if (e.target.open) drawShown(); }, true);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
+  new MutationObserver(redraw).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => { setup(); openFromHash(); drawShown(); });
+})();
+</script>
+<!-- library.js (build_index.py copies it to the library root) puts the star in the top bar.
+     A temporary page has no library: delete the next line. -->
+<script src="../../library.js"></script>
+</body>
+</html>
