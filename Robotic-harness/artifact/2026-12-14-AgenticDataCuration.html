@@ -529,6 +529,22 @@ flowchart TD
           <tr><td>⑧ No recovery data</td><td>加 action noise 让 demos 带纠错：Three Piece Assembly 22% → 95%，Square 66% → 96%</td></tr>
         </table>
       </div>
+      <p class="eyebrow">改的是哪一部分？主要是“示范什么动作”，不是“多采失败数据”</p>
+      <div class="table-wrap">
+        <table class="grid">
+          <tr><th>改哪里</th><th>改法，和 13 个实验里留下它的个数（Fig. 6）</th></tr>
+          <tr><td><b>示范什么动作</b><br><span class="muted">改 teacher 代码</span></td><td>去停顿 <b>9</b> · 更大容错 <b>9</b> · 只看可见条件 <b>8</b> · 一种策略 <b>7</b> · 更直接的动作 <b>6</b> · 夹爪时机 <b>5</b> · 不重试 <b>1</b></td></tr>
+          <tr><td><b>学生看到什么</b><br><span class="muted">改 teacher 代码</span></td><td>换相机位置 <b>1</b></td></tr>
+          <tr><td><b>覆盖哪些状态</b><br><span class="muted">改采集</span></td><td>更多 demos <b>7</b> · action noise <b>5</b> · state disturbances <b>3</b> · data balance <b>2</b></td></tr>
+          <tr><td><b>怎么训练</b><br><span class="muted">改 recipe</span></td><td>训练更久 <b>6</b> · 每块执行几个动作 <b>4</b></td></tr>
+        </table>
+      </div>
+      <ul class="tight">
+        <li><b>Coffee：</b>角度 A 失败 74%，最后的修法不是多采角度 A，而是让代码只用一种角度。data balance 也试过，没用（Fig. 6；论文没说平衡的是什么）。</li>
+        <li><b>补纠错数据用 DART，不是 DAgger：</b>扰动 teacher，录它怎么拉回来；不在学生自己走到的状态上重标动作（§5.2）。</li>
+        <li><b>故意示范犯错会变差：</b>Square 的 demos 故意在太高处闭夹爪再重试，policy 学会了太高就闭，dev 从 98 掉到 60（§5.4）。</li>
+      </ul>
+      <p class="note">四行分组是我归的；改法和次数照 Fig. 6。</p>
       <div class="on-example">
         <p class="eyebrow ex-label">Running example 在这一步</p>
         <p>Coffee 保留的改动（Fig. 6 那一行）：去掉停顿、决策看得见、一种抓法、更大容错、更直接的动作、action noise、每块执行 2 个动作。试过没用：gripper timing、state disturbances、data balance。试过有害：noise 从 0.05 加到 0.1，dev 从 97 掉到 46（§5.4）。</p>
