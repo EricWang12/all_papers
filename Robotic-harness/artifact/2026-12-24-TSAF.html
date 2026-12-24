@@ -1,0 +1,737 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>TSAF</title>
+<meta name="description" content="语言 agent 想一步要 5.6 秒，接不住滚动的球。TSAF 让仿真停下来等它想，录下 20 段成功示范，扩成 1,000 段，训成 30 Hz 的小 policy；真机接滚球 15/20。">
+<meta name="paper:title" content="Think Slow, Act Fast: Distilling Slow Frontier Agents for Dynamic Manipulation">
+<meta name="paper:source" content="https://arxiv.org/abs/2612.32909">
+<meta name="paper:venue" content="arXiv 2026">
+<meta name="paper:pdf" content="https://arxiv.org/pdf/2612.32909v2">
+<meta name="paper:date" content="2026-12-20">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;700&display=swap">
+<style>
+/* tokens:start */
+/* Layout: one ~72ch reading column for text; figures and flowcharts use the full 1040px frame.
+   Amber always means "the running example"; blue is structure; red is a gap; green is a win. */
+:root {
+  --bg: #f4f5f7; --surface: #ffffff; --ink: #161a21; --muted: #586070; --rule: #dbe0e7;
+  --accent: #2346c8; --ex: #a84b07; --ex-bg: #fff1e3; --gap: #b3261e; --win: #13784a;
+  --paper: #ffffff; --fig-dim: 1;  /* authors' figures keep their white page in both themes */
+  --f-display: "Archivo", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --f-body: "Atkinson Hyperlegible", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, "Noto Sans SC", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --surface: #171b22; --ink: #e6e9ef; --muted: #9aa3b3; --rule: #2a303a;
+    --accent: #93b0ff; --ex: #f3a25a; --ex-bg: #2b1d10; --gap: #ff8f84; --win: #5fd3a0;
+    --fig-dim: .9; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --surface: #171b22; --ink: #e6e9ef; --muted: #9aa3b3; --rule: #2a303a;
+  --accent: #93b0ff; --ex: #f3a25a; --ex-bg: #2b1d10; --gap: #ff8f84; --win: #5fd3a0;
+  --fig-dim: .9; color-scheme: dark;
+}
+/* tokens:end */
+
+* { box-sizing: border-box; }
+:root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.7 var(--f-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+img { max-width: 100%; }
+[hidden] { display: none !important; }
+a { color: var(--accent); text-underline-offset: 2px; }
+a:focus-visible, summary:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+
+.frame { max-width: 1040px; margin: 0 auto; }
+p, ul, ol, dl { max-width: 72ch; }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2.5rem, 7vw, 3.75rem); font-weight: 800; font-stretch: 115%; line-height: 1; letter-spacing: -.01em; }
+h2 { font-size: 1.5rem; font-weight: 700; line-height: 1.3; margin-bottom: .9rem; }
+h3 { font-size: 1.1rem; font-weight: 700; }
+.eyebrow { font: 500 .75rem/1.3 var(--f-mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 0 0 .4rem; }
+ul.tight { padding-left: 1.15rem; margin: .5rem 0; }
+ul.tight li + li { margin-top: .3rem; }
+b, strong { font-weight: 700; }
+.muted { color: var(--muted); }
+.ex { font-family: var(--f-mono); font-size: .86em; color: var(--ex); background: var(--ex-bg); padding: 0 .3em; border-radius: 3px; }
+.ex, code { overflow-wrap: anywhere; }  /* long commands and paths must not widen the page on a phone */
+span.gap { color: var(--gap); font-weight: 700; }
+span.win { color: var(--win); font-weight: 700; }
+.table-wrap { overflow-x: auto; }
+
+/* top bar */
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--rule); }
+.bar .frame { display: flex; align-items: center; gap: 1.25rem; padding-block: .6rem; }
+.crumb { font: 500 .8rem var(--f-mono); white-space: nowrap; color: var(--muted); }
+.crumb a { color: var(--ink); text-decoration: none; }
+.jump { display: flex; gap: 1rem; overflow-x: auto; scrollbar-width: none; font-size: .88rem; min-width: 0; }
+.jump a { color: var(--muted); text-decoration: none; white-space: nowrap; }
+.jump a:hover { color: var(--accent); }
+
+/* header */
+.head { padding-block: 2.5rem 1.75rem; display: grid; gap: .6rem; }
+.full-title { font-size: 1.2rem; line-height: 1.4; margin: 0; }
+.meta { color: var(--muted); margin: 0; font-size: .95rem; }
+.links { display: flex; flex-wrap: wrap; gap: .5rem; margin: .25rem 0 0; }
+.links a { font: 500 .82rem var(--f-mono); text-decoration: none; border: 1px solid var(--rule); background: var(--surface); padding: .25rem .6rem; border-radius: 4px; }
+.filed { margin: .35rem 0 0; font-size: .95rem; }
+
+section { padding-block: 2.25rem; border-top: 1px solid var(--rule); scroll-margin-top: 3.5rem; }
+
+/* TL;DR */
+.tldr dl { margin: 0; display: grid; }
+.tldr dl > div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 1rem; align-items: baseline; padding-block: .65rem; border-bottom: 1px dashed var(--rule); }
+.tldr dt { font: 500 .78rem var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tldr dd { margin: 0; font-size: 1.08rem; }
+
+/* problem, told on the running example */
+.setup { background: var(--ex-bg); border: 1px solid color-mix(in srgb, var(--ex) 35%, transparent); border-radius: 8px; padding: .9rem 1.1rem; max-width: none; }
+.setup .eyebrow, .ex-label { color: var(--ex); }
+.setup p { margin: .2rem 0 0; }
+table.grid { width: 100%; border-collapse: collapse; font-size: .93rem; margin: 1rem 0; }
+table.grid th, table.grid td { text-align: left; padding: .5rem .6rem; border-top: 1px solid var(--rule); vertical-align: top; }
+table.grid th { font: 500 .72rem var(--f-mono); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); border-top: 0; }
+#related { margin-top: 1.75rem; scroll-margin-top: 3.5rem; }
+/* fixed columns keep every page's table the same shape; on a phone it scrolls inside .table-wrap */
+table.related { table-layout: fixed; min-width: 720px; }
+table.related tr:first-child th:nth-child(1) { width: 22%; }
+table.related tr:first-child th:nth-child(2), table.related tr:first-child th:nth-child(3) { width: 24%; }
+table.related tr.group th { font: 700 .85rem var(--f-display); letter-spacing: .02em; text-transform: none; color: var(--accent); border-top: 1px solid var(--rule); padding-top: .9rem; }
+.note { font-size: .85rem; color: var(--muted); margin: -.4rem 0 0; }
+.crux { font-size: 1.05rem; margin: 1rem 0 0; }
+
+/* authors' figures */
+.paper-fig { margin: 1.25rem 0; }
+.paper-fig .mat { background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: .6rem; }
+.paper-fig img { display: block; width: auto; max-width: 100%; max-height: 80vh; margin: 0 auto; cursor: zoom-in; filter: brightness(var(--fig-dim)); }
+.paper-fig figcaption { font-size: .88rem; color: var(--muted); margin-top: .5rem; max-width: 80ch; }
+.paper-fig figcaption b { font-family: var(--f-mono); font-weight: 500; color: var(--ink); }
+/* project-page media: videos, and two or three of them side by side to compare */
+.paper-fig video { display: block; width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 4px; background: #000; }
+.media-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .6rem; }
+.media-row figure { margin: 0; }
+.media-row figcaption { font: 500 .8rem var(--f-mono); color: #3a4250; margin-top: .3rem; }
+ol.read { padding-left: 1.4rem; margin: .5rem 0 0; }
+ol.read li + li { margin-top: .3rem; }
+ol.read li::marker { font: 500 .85em var(--f-mono); color: var(--accent); }
+
+/* flowcharts (mermaid source in <pre>, drawn by the script at the end). A drawn chart shrinks to
+   fit the box, down to 70% of its natural width; beyond that its .flow-scroller scrolls sideways
+   and the box shows a right-edge fade plus a hint. */
+.flow { margin: 1.1rem 0; padding: .9rem; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; position: relative; }
+.flow-scroller { overflow-x: auto; }
+.flow svg { display: block; margin: 0 auto; height: auto; }
+/* Mermaid wraps a subgraph title longer than 200px onto a second line that the first node then covers;
+   keep the title on one line, centred, and let it show past its 200px box. */
+.flow .cluster-label foreignObject { overflow: visible; }
+.flow .cluster-label foreignObject > div { white-space: nowrap !important; max-width: none !important; width: max-content !important; position: relative; left: 50%; transform: translateX(-50%); }
+.flow .scroll-hint { display: none; margin: .4rem 0 0; font: 500 .72rem var(--f-mono); letter-spacing: .06em; color: var(--muted); }
+.flow.scrolls .scroll-hint { display: block; }
+.flow.scrolls::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 40px; pointer-events: none; background: linear-gradient(90deg, transparent, var(--surface)); transition: opacity .2s; }
+.flow.scrolls.at-end::after { opacity: 0; }
+.flow pre { margin: 0; font: .78rem/1.5 var(--f-mono); color: var(--muted); white-space: pre-wrap; }
+.flow .node.example rect, .flow .node.example polygon { fill: var(--ex-bg) !important; stroke: var(--ex) !important; stroke-dasharray: 5 3; }
+.flow .node.gap rect, .flow .node.gap polygon { stroke: var(--gap) !important; stroke-width: 2px !important; }
+.flow .node.win rect, .flow .node.win polygon { stroke: var(--win) !important; stroke-width: 2px !important; }
+.flow a { cursor: pointer; }
+.flow-hint { font-size: .85rem; color: var(--muted); margin: -.4rem 0 0; }
+
+/* level 3: one block per stage */
+.l3-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem; }
+button.ghost { font: 500 .8rem var(--f-mono); color: var(--accent); background: none; border: 1px solid var(--rule); border-radius: 4px; padding: .3rem .7rem; cursor: pointer; }
+details.stage { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; scroll-margin-top: 3.5rem; }
+details.stage + details.stage { margin-top: .75rem; }
+details.stage > summary { list-style: none; cursor: pointer; padding: .9rem 1rem; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .2rem .9rem; align-items: baseline; }
+details.stage > summary::-webkit-details-marker { display: none; }
+details.stage > summary::after { content: "+"; font: 500 1.1rem var(--f-mono); color: var(--muted); grid-column: 3; grid-row: 1; }
+details.stage[open] > summary::after { content: "\2212"; }
+.stage-n { font: 500 .78rem var(--f-mono); color: var(--accent); text-transform: uppercase; letter-spacing: .07em; }
+.stage-name { font-family: var(--f-display); font-weight: 700; font-size: 1.08rem; }
+.stage-io { grid-column: 2; font-size: .9rem; color: var(--muted); }
+.stage-body { padding: 0 1rem 1.1rem; border-top: 1px dashed var(--rule); }
+.on-example { background: var(--ex-bg); border-radius: 6px; padding: .75rem 1rem; margin-top: 1rem; }
+.on-example p { margin: .25rem 0 0; }
+details.recap { margin-top: 1.25rem; }
+details.recap > summary { cursor: pointer; font-size: .92rem; color: var(--muted); }
+
+/* results: one block per experiment, the authors' table first */
+.exp { margin-top: 1.75rem; }
+.exp + .exp { padding-top: 1.75rem; border-top: 1px dashed var(--rule); }
+.exp-n { font: 500 .85rem var(--f-mono); color: var(--accent); margin-right: .5rem; }
+.exp-src { font: 400 .8rem var(--f-mono); color: var(--muted); margin-left: .5rem; }
+dl.exp-notes { margin: 0; display: grid; }
+dl.exp-notes > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 1rem; align-items: baseline; padding-block: .55rem; border-bottom: 1px dashed var(--rule); }
+dl.exp-notes dt { font: 500 .8rem var(--f-mono); color: var(--muted); }
+dl.exp-notes dd { margin: 0; }
+dl.exp-notes ul.tight { margin: 0; }
+
+footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 3rem; font-size: .85rem; color: var(--muted); }
+
+.lightbox { position: fixed; inset: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 92%, transparent); display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); cursor: zoom-out; }
+.lightbox img { max-height: 100%; background: var(--paper); padding: .5rem; border-radius: 6px; }
+
+@media (max-width: 560px) {
+  .tldr dl > div, dl.exp-notes > div { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
+  .crumb .proj { display: none; }
+}
+</style>
+<script type="application/json" id="agent-context">{
+ "about": "Hidden from readers: the facts an agent needs to answer questions about this page and to change it. Written by the paper-explain skill's build_index.py.",
+ "page": "2026-12-24-TSAF",
+ "open": "#2026-12-24-TSAF after the library artifact's link opens this page directly",
+ "project": "Robotic-harness",
+ "tldr": "语言 agent 想一步要 5.6 秒，接不住滚动的球。TSAF 让仿真停下来等它想，录下 20 段成功示范，扩成 1,000 段，训成 30 Hz 的小 policy；真机接滚球 15/20。",
+ "paper": {
+  "title": "Think Slow, Act Fast: Distilling Slow Frontier Agents for Dynamic Manipulation",
+  "venue": "arXiv 2026",
+  "date": "2026-12-20",
+  "source": "https://arxiv.org/abs/2612.32909",
+  "pdf": "https://arxiv.org/pdf/2612.32909v2",
+  "links": {
+   "arXiv": "https://arxiv.org/abs/2612.32909",
+   "PDF": "https://arxiv.org/pdf/2612.32909v2",
+   "Project page": "https://think-slow-act-fast.github.io/"
+  }
+ },
+ "sections": [
+  "tldr",
+  "problem",
+  "l1",
+  "l2",
+  "l3",
+  "results",
+  "limits",
+  "for-you"
+ ],
+ "library": {
+  "repo": "https://github.com/EricWang12/all_papers",
+  "page_file": "https://github.com/EricWang12/all_papers/blob/main/Robotic-harness/artifact/2026-12-24-TSAF.html",
+  "figures": "https://github.com/EricWang12/all_papers/tree/main/Robotic-harness/artifact/2026-12-24-TSAF",
+  "profile": "https://github.com/EricWang12/all_papers/blob/main/preferences.md",
+  "pdf_note": "The PDF is not in the repo (too large): fetch paper.pdf."
+ },
+ "answering": "Answer from the paper itself (paper.pdf), not only from this page; name the figure, table or section a number comes from, and say so when the paper does not report something. The reader's profile (library.profile) says how they like answers.",
+ "changing": "To change the page, edit library.page_file in the repo and republish it to this artifact, with the paper-explain skill (https://github.com/EricWang12/zw-claude-skills/tree/main/plugins/paper-explain) when you can. A page changed only in this artifact is copied into the repo by the skill's next run, so it is not lost."
+}</script>
+</head>
+<body>
+
+<nav class="bar" aria-label="Page">
+  <div class="frame">
+    <span class="crumb"><a href="../../index.html">Library</a><span class="proj"> / Robotic-harness</span></span>
+    <div class="jump">
+      <a href="#tldr">TL;DR</a><a href="#problem">Problem</a><a href="#related">Related work</a><a href="#l1">Big picture</a>
+      <a href="#l2">Stages</a><a href="#l3">Details</a><a href="#results">Results</a>
+      <a href="#limits">Limits</a><a href="#for-you">For you</a>
+    </div>
+  </div>
+</nav>
+
+<main class="frame">
+
+<header class="head">
+<p class="eyebrow">Robotic-harness · 归档于 2026-12-24</p>
+<h1>TSAF</h1>
+<p class="full-title">Think Slow, Act Fast: Distilling Slow Frontier Agents for Dynamic Manipulation</p>
+<p class="meta">Yu Chan, Shao-Xiang Yuan, Wen-Ai Ho, Chen-Yu Lin, Shao-Hua Sun · National Taiwan University · arXiv 2026-12-20（v2 2026-12-22）</p>
+<p class="links"><a href="https://arxiv.org/abs/2612.32909">arXiv</a><a href="https://arxiv.org/pdf/2612.32909v2">PDF</a><a href="https://think-slow-act-fast.github.io/">Project page</a></p>
+<p class="filed">归档到 <b>Robotic harness</b>：核心是语言 agent 直接出 EEF 命令、并自己决定多久想一次的控制接口；后半段（仿真里训 policy 再上真机）也属于 Robot learning in simulation。</p>
+</header>
+
+<section id="tldr" class="tldr">
+<p class="eyebrow">TL;DR</p>
+<dl>
+<div><dt>一句话</dt><dd>让语言 agent 在“会暂停等它”的仿真里慢慢示范接球，再把示范训成一个反应快的小 policy，放到真机上用。</dd></div>
+<div><dt>流程</dt><dd><code>一段球滚过桌面的录像</code> → <code>agent 写代码搭出 MuJoCo 仿真</code> → <code>agent 在暂停的仿真里接球，留 20 段成功的</code> → <code>改球的路线，扩成 1,000 段</code> → <code>训一个小 policy</code> → <code>真机上每秒出 30 步动作</code></dd></div>
+<div><dt>Problem</dt><dd>agent 知道该去哪接球，但想一步要 5.6 秒（中位数）。球每秒滚 60 cm，等它想完，球早就过去了：真机 0/20。</dd></div>
+<div><dt>Idea</dt><dd>真实世界不等人，仿真可以。agent 想的时候仿真停住；想好了，说“手去这里，往前走 0.58 秒”，仿真走完再停。球远时一次走很久，快碰到时一次只走 0.04 秒。录下来的示范里没有“想”的时间，看起来就是一次流畅的接球。</dd></div>
+<div><dt>Result</dt><dd>真机 20 次：接滚球 75%，往移动的篮子里扔方块 65%，接弹起的球 45%。agent 直接控制三个任务都是 0%；让 agent 去写 RL，只有扔篮子拿到 50%。代价：每个任务都要重新搭仿真、重新训一个 policy；搭仿真加收示范，三个任务共约 5,800 万 token。</dd></div>
+</dl>
+</section>
+
+<section id="problem">
+<p class="eyebrow">Problem</p>
+<h2>agent 会接球，只是想得太慢</h2>
+<div class="setup">
+<p class="eyebrow">Running example · 后面每个 stage 都跟着它走</p>
+<p><b>Rolling Ball</b>：<span class='ex'>绿球以约 60 cm/s 滚过桌面</span>，6 关节的 AgileX PiPER 机械臂，三个 30 fps 相机 → 想要：夹住球，提离桌面，不掉。</p>
+</div>
+<figure class="paper-fig">
+<div class="mat media-row">
+<figure><video src="2026-12-24-TSAF/web-real-rolling-ball.mp4" autoplay muted loop playsinline controls></video><figcaption>Rolling Ball · 真机 1×</figcaption></figure>
+<figure><video src="2026-12-24-TSAF/web-real-moving-basket.mp4" autoplay muted loop playsinline controls></video><figcaption>Moving Basket · 真机 1×</figcaption></figure>
+<figure><video src="2026-12-24-TSAF/web-real-bouncing-ball.mp4" autoplay muted loop playsinline controls></video><figcaption>Bouncing Ball · 真机 1×</figcaption></figure>
+</div>
+<figcaption><b>项目页</b> <a href="https://think-slow-act-fast.github.io/">Real robot videos</a>：TSAF 训出来的 policy，原速播放。左边就是贯穿全页的例子，从伸手到夹住只有一瞬间。</figcaption>
+</figure>
+<div class="flow"><pre>
+flowchart TD
+  IN["<b>球滚过桌面</b><br/><span class='ex'>约 60 cm/s</span>"]:::example --> A["<b>Direct agentic control</b><br/>agent 边看边控制真机"]
+  IN --> B["<b>Agentic RL</b><br/>agent 写 reward、训 RL"]
+  IN --> C["<b>人遥操作</b><br/>6 个有经验的人"]
+  A --> AX["想一步 5.6 s<br/>命令到时球已滚过<br/><span class='ex'>0/20</span>"]:::gap
+  B --> BX["没学到真机能用的动作<br/><span class='ex'>0/20，3 倍 token 也是 0</span>"]:::gap
+  C --> CX["手眼跟不上球<br/><span class='ex'>平均 38%</span>"]:::gap
+</pre></div>
+<p class="note">0/20 由 Table I 的 0% × 20 次得来。RL 那格：论文只报告 Rolling Ball 是 0%，没说坏在哪一步；“没学到真机能用的动作”是依据 §V-A 对 Moving Basket 的分析推断的（仿真成功率涨到 95%，真机反而掉到 5%）。5.6 秒里球能滚约 3.4 m，这是我用 60 cm/s 换算的。</p>
+<p class="crux"><b>根本问题：</b>agent 想的时候，世界不会停。　<b>这篇的切入点：</b>示范不必在真实时间里做。先在能暂停的仿真里慢慢做对，再教给一个快的 policy。</p>
+<h3 id="related">Related work</h3>
+<div class="table-wrap"><table class="grid related">
+<tr><th>相关工作</th><th>解决什么</th><th>怎么解决</th><th>和本文的区别</th></tr>
+<tr class="group"><th colspan="4">同一问题 · 让机器人处理会动的东西</th></tr>
+<tr><td><b>Direct agentic control</b><br><span class="muted">Agent as Policy、Astranomy、LLM4Robot-Bench</span></td><td>不训练就做新任务</td><td>agent 看图，一步步直接出命令</td><td>上场时还得靠 agent 想，来不及 → 本文上场时没有 agent，只有它教出来的 policy</td></tr>
+<tr><td><b>更好的示范采集</b><br><span class="muted">ACT、UMI、<a href="../../Sim-robot-learning/artifact/2026-11-15-FlashALOHA.html">Flash ALOHA</a></span></td><td>拿到人的示范</td><td>遥操作，或手持、改良的示教工具</td><td>人要跟上物体的速度 → 本文的示范者可以让时间停下</td></tr>
+<tr><td><b>静态示范改成动态</b><br><span class="muted">DynamicManip、Static In, Dynamic Out</span></td><td>省掉难录的动态示范</td><td>物体不动时录，再改成会动的</td><td>弹起的球没有“不动”的版本可录 → 本文直接对着会动的球示范</td></tr>
+<tr><td><b>RL 和 planning</b><br><span class="muted">DexCatch、Catch It!、DynaForge；baseline Agentic RL</span></td><td>不要人示范</td><td>试错学，或按规划器算</td><td>每个任务要专门设计 reward 或 planner → 本文只给任务描述</td></tr>
+<tr class="group"><th colspan="4">相似做法 · 别的问题</th></tr>
+<tr><td><b>Real-to-sim-to-real</b><br><span class="muted"><a href="../../Agent-centric-real-to-sim/artifact/2026-11-05-RialTo.html">RialTo</a>、X-Sim、<a href="../../Agent-centric-real-to-sim/artifact/2026-11-03-Real2Gym.html">Real2Gym</a>、<a href="../../Agent-centric-real-to-sim/artifact/2026-11-05-AgenticRSR.html">Agentic RSR</a></span></td><td>训 policy，主要针对静态物体</td><td>从真实录像搭仿真，在里面训</td><td>只需还原场景的样子和摆放 → 本文还要还原球怎么滚、怎么弹</td></tr>
+</table></div>
+<p class="note">来源：论文 §II Related Work，RL baseline 的对比来自 §IV-C 和 §V-A；未另行检索。</p>
+</section>
+
+<section id="l1">
+<p class="eyebrow">Level 1 · Big picture</p>
+<h2>想的时候让仿真停住，上场时换一个快的 policy</h2>
+<figure class="paper-fig">
+<div class="mat"><img src="2026-12-24-TSAF/web-framework.webp" alt="五个 stage 的总览：左边橙色 Think Slow 是 Real2Sim 和 Frozen Simulation，右边绿色 Act Fast 是 Augmentation、Distillation、Deployment"></div>
+<figcaption><b>Fig. 1</b>（作者原图，<a href="https://think-slow-act-fast.github.io/">项目页</a>高清版）橙色是“世界可以等”的部分，绿色是“世界不等人”的部分。</figcaption>
+</figure>
+<p class="eyebrow">怎么读这张图</p>
+<ol class="read">
+<li><b>左，① Real2Sim：</b>三行是三个相机（side、overhead、wrist），每行左真右仿。agent 要让右边像左边，球也要滚得一样。</li>
+<li><b>中，② 上面的时间轴：</b>橙色块是 agent 在想，绿色细条是仿真在走。大部分时间都在想。</li>
+<li><b>中，② 下面的时间轴：</b>把橙色全删掉，只剩约 1 秒的动作。示范里存的就是这一条。</li>
+<li><b>中，② 的曲线：</b>黄线是 agent 要手去的位置，红线是手实际的位置。竖线是每次决定：等球时稀，接球时密。</li>
+<li><b>右，③ Augmentation：</b>蓝线是示范时球的路，橙线是新造的路。手跟着球一起挪。</li>
+<li><b>右，④⑤：</b>三个相机的图进 Flow Policy，出一串动作；真机上每秒 30 步。</li>
+</ol>
+<p class="note" style="margin-top:.7rem">上面那条时间轴画的是 5 秒里约 12 次决定，和正文“每次想 5.6 秒”对不上，当示意图看。</p>
+<div class="flow"><pre>
+flowchart LR
+  I["<b>录像</b><br/><span class='ex'>一段滚球</span>"] --> M["<b>Think slow</b><br/>暂停的仿真里示范<br/><span class='ex'>20 段成功示范</span>"]:::win
+  M --> O["<b>Act fast</b><br/>小 policy 上真机<br/><span class='ex'>30 Hz，15/20</span>"]:::win
+</pre></div>
+</section>
+
+<section id="l2">
+<p class="eyebrow">Level 2 · Stages</p>
+<h2>5 个 stage</h2>
+<div class="flow"><pre>
+flowchart TD
+  S1["<b>1 · Real2Sim</b><br/>agent 搭仿真<br/><span class='ex'>63 轮，像真机 0.849</span>"] --> S2["<b>2 · Frozen simulation</b><br/>agent 慢慢示范<br/><span class='ex'>20 段</span>"]:::win
+  S2 --> S3["<b>3 · Augmentation</b><br/>改球的路线<br/><span class='ex'>1,000 段</span>"]
+  S3 --> S4["<b>4 · Distillation</b><br/>训小 policy<br/><span class='ex'>20k 步</span>"]
+  S4 --> S5["<b>5 · Deployment</b><br/>补延迟、换背景<br/><span class='ex'>真机 75%</span>"]
+  click S1 href "#stage-1"
+  click S2 href "#stage-2"
+  click S3 href "#stage-3"
+  click S4 href "#stage-4"
+  click S5 href "#stage-5"
+</pre></div>
+<p class="flow-hint">点击 stage 展开 Level 3 细节。绿框是这篇最核心的一步。</p>
+</section>
+
+<section id="l3">
+<div class="l3-head"><div><p class="eyebrow">Level 3 · Details</p><h2>每个 stage 的细节</h2></div><button type="button" class="ghost" id="expand-all">全部展开</button></div>
+
+<details class="stage" id="stage-1">
+<summary><span class="stage-n">Stage 1</span><span class="stage-name">Agentic real-to-sim reconstruction</span><span class="stage-io">一段录像 + 相机标定 + 机械臂模型 + 一句任务描述 → MuJoCo 环境</span></summary>
+<div class="stage-body">
+<ul class="tight">
+<li><b>Why：</b>要能暂停，就得先有一个仿真；而且球在里面要滚得和真的一样。</li>
+<li><b>录什么：</b>只要场景和球的运动。机械臂可以一直不动，接失败的录像也行，不需要示范。</li>
+<li><b>How：</b>agent 写代码 → 渲染 → 和真实画面比 → 改代码，没有人插手。先对上球的运动，再对相机位置，最后对颜色和曝光。</li>
+</ul><figure class="paper-fig">
+<div class="mat"><img src="2026-12-24-TSAF/fig2.jpg" alt="上面两排是第 1 到 63 轮的仿真画面和真实画面，下面是 SSIM 曲线"></div>
+<figcaption><b>Fig. 2</b>（作者原图）仿真画面随迭代变像真机。SSIM 是两张图的相似度，1 为完全一样。</figcaption>
+</figure><p class="eyebrow">怎么读这张图</p>
+<ol class="read">
+<li><b>上两排：</b>同一颗球的多个时刻叠在一张图里。最右一列是真实相机。</li>
+<li><b>第 1 到 47 轮：</b>都在挪相机和手臂，相似度只从 0.685 到 0.715。</li>
+<li><b>第 48 轮：</b>对上颜色和曝光，一步跳到 0.840，桌面一下子变暗，和真机一致。</li>
+<li><b>第 63 轮：</b>再修底座材质和阴影，停在 0.849。</li>
+</ol><figure class="paper-fig">
+<div class="mat media-row">
+<figure><video src="2026-12-24-TSAF/web-refine-1.mp4" autoplay muted loop playsinline controls></video><figcaption>第 1 轮 · SSIM 0.685</figcaption></figure>
+<figure><video src="2026-12-24-TSAF/web-refine-63.mp4" autoplay muted loop playsinline controls></video><figcaption>第 63 轮 · SSIM 0.849</figcaption></figure>
+</div>
+<figcaption><b>项目页</b> <a href="https://think-slow-act-fast.github.io/">Method 1</a>：每段上排真机、下排仿真，三列是 overhead、side、wrist。看两处：球的位置从一开始就对得上，颜色到最后才对上。</figcaption>
+</figure>
+<div class="on-example"><p class="eyebrow ex-label">Running example 在这一步</p><p>输入：球滚过桌面的录像。输出：一个 MuJoCo 场景，球的路线、三个相机、桌面颜色都对上，<span class='ex'>SSIM 0.685 → 0.849</span>。</p></div>
+</div>
+</details>
+
+<details class="stage" id="stage-2">
+<summary><span class="stage-n">Stage 2</span><span class="stage-name">Agentic control in frozen simulation</span><span class="stage-io">三个相机的图 + 球的 3D 位置 → 一段没有“想”的时间的示范</span></summary>
+<div class="stage-body">
+<ul class="tight">
+<li><b>Why：</b>agent 想一步 5.6 秒，真实世界里来不及。</li>
+<li><b>agent 看到：</b>相机图，加上球的 3D 位置（仿真直接给的）。</li>
+<li><b>agent 说三件事：</b>手去哪（EEF pose）、夹爪张多大、仿真往前走多久（Δt，20 ms 的整数倍）。</li>
+<li><b>Adaptive freezing：</b>走多久由它自己定。等球时走一大步，省 token；接球时走一小步，看得细。</li>
+<li><b>用的 agent：</b>Codex + GPT-6.2 Astra，没有为任务训练过。每个任务收 20 段成功的。</li>
+</ul><div class="flow"><pre>
+flowchart LR
+  a["<b>仿真停住</b><br/>agent 看图、想"] --> b["<b>出命令</b><br/>手位、夹爪、Δt"]
+  b --> c["<b>仿真走 Δt</b><br/>手臂去追目标"]
+  c -->|"再停"| a
+</pre></div><figure class="paper-fig">
+<div class="mat"><img src="2026-12-24-TSAF/fig1-s2.jpg" alt="Fig. 1 第二块的放大：两条时间轴、目标与实际位置曲线、五张动作截图"></div>
+<figcaption><b>Fig. 1 ②</b>（作者原图，裁剪）竖线的间距就是 agent 选的 Δt。最下面五张图：wait、wait、reach、catch、lift。</figcaption>
+</figure><figure class="paper-fig">
+<div class="mat media-row">
+<figure><video src="2026-12-24-TSAF/web-sim-regular.mp4" autoplay muted loop playsinline controls></video><figcaption>去掉暂停 · 示范里存的样子</figcaption></figure>
+<figure><video src="2026-12-24-TSAF/web-sim-freeze.mp4" autoplay muted loop playsinline controls></video><figcaption>带暂停 · 每次决定停 0.5 秒</figcaption></figure>
+</div>
+<figcaption><b>项目页</b> <a href="https://think-slow-act-fast.github.io/">Method 2</a>：同一次接球。右边棕条是停住在想，绿条写着这次要走多久；下方黄线是目标，红线是实际。真实的“想”远不止 0.5 秒。</figcaption>
+</figure><h3>这次接球，agent 一共决定了 10 次</h3><div class="table-wrap"><table class="grid">
+<tr><th>仿真时间</th><th>走多久</th><th>在干什么</th></tr>
+<tr><td>0.18 s</td><td><b>0.58 s</b></td><td>伸手、张开夹爪。球还远，一次走一大步</td></tr>
+<tr><td>0.76 s</td><td>0.22 s</td><td>手基本到位，微调</td></tr>
+<tr><td>0.98 s</td><td>0.08 s</td><td>球快到了，步子变小</td></tr>
+<tr><td>1.06 s</td><td><b>0.04 s</b></td><td>下令合上夹爪</td></tr>
+<tr><td>1.10–1.26 s</td><td>0.04 s × 4</td><td>每走 0.04 秒看一眼，确认夹住</td></tr>
+<tr><td>1.26 s</td><td>0.40 s</td><td>夹住了，往上提</td></tr>
+<tr><td>1.66 s</td><td>到片尾</td><td>保持</td></tr>
+</table></div><p class="note">表是我从项目页这段录像的字幕、时间和曲线里读出来的，论文没有列。“走多久”用相邻两次暂停的时间差核对过；最后一次要求走 0.6 秒，录像在 2.08 秒停下。</p>
+<div class="on-example"><p class="eyebrow ex-label">Running example 在这一步</p><p>动作本身约 <span class='ex'>2 秒</span>。按每次想 5.6 秒的中位数算，10 次决定大约想了一分钟（我的估算），而这一分钟不会出现在示范里。</p></div>
+</div>
+</details>
+
+<details class="stage" id="stage-3">
+<summary><span class="stage-n">Stage 3</span><span class="stage-name">Demonstration augmentation</span><span class="stage-io">20 段示范 → 1,000 段</span></summary>
+<div class="stage-body">
+<ul class="tight">
+<li><b>Why：</b>agent 每段示范都要花 token；20 段又太少，球换个方向就没见过。</li>
+<li><b>How：</b>不再问 agent。把球的路线改一点，手跟着改，保持“手相对球的位置”和示范时一样。</li>
+<li><b>再验一遍：</b>新的手位经 IK 换成关节角，在仿真里跑一次。</li>
+<li>思路来自 MimicGen。区别是这里改的是整条随时间变的路线，不只是物体摆放的位置。</li>
+</ul><figure class="paper-fig">
+<div class="mat"><img src="2026-12-24-TSAF/fig1-s3.jpg" alt="Fig. 1 第三块的放大：示范球路、新球路和三个变体"></div>
+<figcaption><b>Fig. 1 ③</b>（作者原图，裁剪）蓝线：示范的球路；橙线：新球路。</figcaption>
+</figure><div class="table-wrap"><table class="grid">
+<tr><th>符号</th><th>是什么</th><th>例子里</th></tr>
+<tr><td>T<sub>ball</sub>(t)</td><td>示范时，t 时刻球在哪</td><td>蓝线上的一点（正文写作 T<sub>obj</sub>）</td></tr>
+<tr><td>T<sub>EEF</sub>(t)</td><td>示范时，t 时刻手在哪</td><td>agent 接球时夹爪的位置</td></tr>
+<tr><td>T′<sub>ball</sub>(t)</td><td>新造的球，t 时刻在哪</td><td>橙线上的一点，比如方向偏了 8°</td></tr>
+<tr><td>T′<sub>EEF</sub>(t)</td><td>手现在该去哪</td><td>要算的东西</td></tr>
+<tr><td><sup>−1</sup></td><td>反过来：从球的角度看</td><td>“手在球的哪一侧、多远”</td></tr>
+</table></div><p class="eyebrow">怎么读这张图</p>
+<ol class="read">
+<li><b>公式，从右往左：</b>先算示范时手在球的哪一侧、多远（T<sub>ball</sub>⁻¹ T<sub>EEF</sub>），再把同样的关系搬到新球上（乘 T′<sub>ball</sub>）。</li>
+<li><b>下方三个小图：</b>虚线圈是示范的球，绿点是新球。夹爪每次都跟到绿点上。</li>
+</ol><h3 style="margin-top:1.2rem">每个任务改多少</h3><div class="table-wrap"><table class="grid">
+<tr><th>任务</th><th>改什么</th></tr>
+<tr><td>Rolling Ball</td><td>起点 4 cm 内、方向 ±8°、速度 ±12%</td></tr>
+<tr><td>Moving Basket</td><td>圆心和半径最多 3 cm，再加最多 1 cm 的平滑起伏</td></tr>
+<tr><td>Bouncing Ball</td><td>水平初速度最多偏 0.10 m/s，起点不变；手臂只做平滑的水平移动</td></tr>
+</table></div>
+<div class="on-example"><p class="eyebrow ex-label">Running example 在这一步</p><p>球的方向偏 <span class='ex'>8°</span>，整条路线绕起点转过去；夹爪的目标跟着挪，仍在同一个相对位置合上。20 段变成 <span class='ex'>1,000 段</span>，没有多花 agent 的 token。</p></div>
+</div>
+</details>
+
+<details class="stage" id="stage-4">
+<summary><span class="stage-n">Stage 4</span><span class="stage-name">Policy distillation</span><span class="stage-io">1,000 段示范 → 一个只看图和关节角的小 policy</span></summary>
+<div class="stage-body">
+<ul class="tight">
+<li><b>Why：</b>上场时不能再等 agent，也没有仿真告诉你球的 3D 位置。</li>
+<li><b>输入：</b>三个相机、各两帧（相隔 0.1 秒，能看出球往哪走），加 6 个关节角和夹爪开度。</li>
+<li><b>输出：</b>接下来 16 步的关节和夹爪目标，按 30 Hz 算约 0.53 秒。</li>
+<li><b>网络：</b>从零训的 ResNet-18，加 flow matching（从噪声走 10 小步变成动作）。图只有 96×120，wrist 是 72×120。</li>
+<li><b>训练：</b>随机改颜色、随机裁剪；batch 64，滚球和扔篮子 20k 步，弹球 10k 步，一张 RTX 3090。</li>
+</ul><div class="flow"><pre>
+flowchart LR
+  a["<b>3 个相机 × 2 帧</b><br/>+ 关节角、夹爪"] --> b["<b>ResNet-18<br/>+ flow matching</b>"]
+  b --> c["<b>16 步动作</b><br/>约 0.53 s"]
+</pre></div>
+<div class="on-example"><p class="eyebrow ex-label">Running example 在这一步</p><p>agent 示范时知道球的准确位置；学出来的 policy 只看 <span class='ex'>6 张小图</span>，自己从画面里判断球在哪、往哪滚。</p></div>
+</div>
+</details>
+
+<details class="stage" id="stage-5">
+<summary><span class="stage-n">Stage 5</span><span class="stage-name">Real-world deployment</span><span class="stage-io">真机画面 → 延迟对得上、背景像仿真的输入 → 动作</span></summary>
+<div class="stage-body">
+<h3 style="margin-top:1rem">两种延迟</h3><div class="table-wrap"><table class="grid">
+<tr><th>延迟</th><th>多久</th><th>球在这段时间滚多远</th><th>怎么补</th></tr>
+<tr><td>相机（δ<sub>c</sub>）</td><td>40–70 ms</td><td>2.4–4.2 cm</td><td>训练时也只给“当时已经到了”的旧画面</td></tr>
+<tr><td>policy 算一次（δ<sub>i</sub>）</td><td>约 110 ms</td><td>约 6.6 cm</td><td>训练目标从“算完的那一刻”开始，不从“看到的那一刻”</td></tr>
+</table></div><p class="note">“滚多远”是我按 60 cm/s 换算的。</p><ul class="tight">
+<li><b>动作怎么接上：</b>每来一帧就请求一次新动作，4 个请求同时在算；过期的动作丢掉，重叠的取平均。</li>
+<li><b>发给电机：</b>100 Hz，提前两帧发，补手臂跟不上的那一点。</li>
+</ul><h3 style="margin-top:1.2rem">Background patching：把真背景换成仿真背景</h3><div class="flow"><pre>
+flowchart LR
+  a["<b>真机画面</b>"] --> b["<b>和空桌子的照片比</b><br/>每个像素差多少（Δ）"]
+  b -->|"差得少：背景"| c["换成仿真的像素"]:::win
+  b -->|"差得多：手臂、球"| d["保留真的像素"]
+</pre></div><ul class="tight">
+<li><b>Why：</b>仿真再像，光照、阴影、木纹也有差别，而 policy 只见过仿真的背景。</li>
+<li><b>为什么能这么做：</b>一次接球里只有手臂和球在动，其余都是不变的背景。</li>
+<li><b>代价：</b>只比像素，不用分割网络，几乎不加延迟。论文没给阈值 τ 的数值。</li>
+</ul>
+<div class="on-example"><p class="eyebrow ex-label">Running example 在这一步</p><p>真桌面的光影被仿真桌面盖住，policy 看到的背景和训练时一样，球和夹爪还是真的。滚球：<span class='ex'>70% → 75%</span>；弹球的影子更多：<span class='ex'>0% → 45%</span>。</p></div>
+</div>
+</details>
+
+<details class="recap"><summary>Recap：例子覆盖了论文的哪些 idea</summary>
+<div class="table-wrap"><table class="grid">
+<tr><th>论文里的 idea</th><th>例子里在哪体现</th></tr>
+<tr><td>Agentic real-to-sim</td><td>Stage 1：63 轮把滚球录像变成仿真</td></tr>
+<tr><td>Frozen simulation</td><td>Stage 2：想的时候球停在桌上</td></tr>
+<tr><td>Adaptive freezing</td><td>Stage 2：0.58 秒 → 0.04 秒 → 0.40 秒</td></tr>
+<tr><td>Demonstration augmentation</td><td>Stage 3：球偏 8°，手跟着偏</td></tr>
+<tr><td>Policy distillation</td><td>Stage 4：不再给球的 3D 位置，只看图</td></tr>
+<tr><td>Latency-aware training</td><td>Stage 5：补上约 110 ms 里球滚的 6.6 cm</td></tr>
+<tr><td>Background patching</td><td>Stage 5：真桌面换成仿真桌面</td></tr>
+<tr><td>主结果</td><td>E1：真机 15/20</td></tr>
+</table></div>
+</details>
+</section>
+
+<section id="results">
+<p class="eyebrow">Results</p>
+<h2>agent 当老师，比自己上场或去写 RL 都好</h2>
+<p><a href="#exp-1">E1</a> 整套方法在真机上行不行 → <a href="#exp-2">E2</a>、<a href="#exp-3">E3</a> 去掉一块会怎样 → <a href="#exp-4">E4</a> 仿真搭得像不像 → <a href="#exp-5">E5</a> 自己决定暂停多久值不值。前三个比真机成功率，E5 比仿真里的示范成功率和 token。</p>
+<div class="exp" id="exp-1">
+<h3><span class="exp-n">E1</span>同一个 agent，自己控制、写 RL、当老师，哪种在真机上行？<span class="exp-src">Table I，§V-A</span></h3>
+<figure class="paper-fig">
+<div class="mat"><img src="2026-12-24-TSAF/tab1.jpg" alt="三个任务六种方法的真机成功率表"></div>
+<figcaption><b>Table I</b>（作者原图）先看第一行和最后一行，再看中间两行 RL 的 Moving Basket 那列。</figcaption>
+</figure><figure class="paper-fig">
+<div class="mat media-row">
+<figure><video src="2026-12-24-TSAF/web-trials-rolling.mp4" autoplay muted loop playsinline controls></video><figcaption>Rolling Ball · 全部 20 次 · 绿 = 成功</figcaption></figure>
+</div>
+<figcaption><b>项目页</b> <a href="https://think-slow-act-fast.github.io/">Real-robot evaluation videos</a>：失败的 5 次里，3 次标着 squeezed-out（夹的时候球被挤走），2 次 rolled-past（球滚过去了）。</figcaption>
+</figure>
+<dl class="exp-notes">
+<div><dt>说明什么</dt><dd><b>成功率更高。</b>TSAF 75% / 65% / 45%；直接控制全是 0%；Agentic RL 只在 Moving Basket 上有 50%。RL 加到 3 倍 token 后，那一项仿真从 37% 涨到 95%，真机却从 50% 掉到 5%：它学会的是钻仿真的空子。</dd></div>
+<div><dt>在故事里</dt><dd>主张的核心证据。同一个 agent 直接控制是 0%，仿真停下来等它就能示范成功，说明缺的是时间，不是能力。</dd></div>
+<div><dt>指标</dt><dd>三个任务各有定义：滚球要夹住、提离桌面、不掉；方块要落进篮子并留在里面；弹球要在第二次碰桌面之前接住并留在篮里。每格 20 次，没有报告多 seed 或误差。</dd></div>
+<div><dt>怎么评测</dt><dd><ul class="tight">
+<li>真机 AgileX PiPER，三个 RGB 相机，RTX 3090 上推理</li>
+<li>Direct agentic control：和仿真里一样的观察和动作接口，只是不暂停</li>
+<li>Agentic RL：agent 自己选算法、写 reward，训练时能看仿真内部状态，最后的 policy 只看 RGB；用同样的 sim-to-real 手段；token 给 1 倍和 3 倍</li>
+<li>RL 那 50% 的策略是停在固定位置等篮子来再松手，TSAF 是追着篮子扔（§V-A）</li>
+<li>人遥操作只测了滚球：6 人平均 38%。论文没说每人试几次，也没放进表里</li>
+</ul></dd></div>
+</dl>
+</div>
+<div class="exp" id="exp-2">
+<h3><span class="exp-n">E2</span>把 20 段扩成 1,000 段有用吗？<span class="exp-src">Table I，§V-B</span></h3>
+<div class="table-wrap"><table class="grid">
+<tr><th>真机成功率</th><th>Rolling Ball</th><th>Moving Basket</th><th>Bouncing Ball</th></tr>
+<tr><td>只用 20 段</td><td>50%</td><td>45%</td><td>20%</td></tr>
+<tr><td>扩成 1,000 段</td><td><b>75%</b></td><td><b>65%</b></td><td><b>45%</b></td></tr>
+</table></div><p class="note">摘自 Table I 的 w/o augmentation 和 ours 两行。</p>
+<dl class="exp-notes">
+<div><dt>说明什么</dt><dd><b>成功率更高。</b>三个任务分别多 25、20、25 个百分点，没有多问 agent 一次。</dd></div>
+<div><dt>在故事里</dt><dd>agent 示范很贵，这一步说明少量示范就够。</dd></div>
+<div><dt>指标</dt><dd>同 E1，每格真机 20 次。</dd></div>
+<div><dt>怎么评测</dt><dd><ul class="tight">
+<li>去掉 Stage 3，其余不变</li>
+<li>20 次里差 25 个百分点是 5 次，方向一致，但单格误差不小（我的提醒）</li>
+</ul></dd></div>
+</dl>
+</div>
+<div class="exp" id="exp-3">
+<h3><span class="exp-n">E3</span>换背景有用吗？<span class="exp-src">Table I，§V-B</span></h3>
+<div class="table-wrap"><table class="grid">
+<tr><th>真机成功率</th><th>Rolling Ball</th><th>Moving Basket</th><th>Bouncing Ball</th></tr>
+<tr><td>直接用真机画面</td><td>70%</td><td>45%</td><td>0%</td></tr>
+<tr><td>换成仿真背景</td><td><b>75%</b></td><td><b>65%</b></td><td><b>45%</b></td></tr>
+</table></div><p class="note">摘自 Table I 的 w/o patching 和 ours 两行。</p>
+<dl class="exp-notes">
+<div><dt>说明什么</dt><dd><b>更稳，但要看任务。</b>弹球从 0% 到 45%；滚球只多 5 个百分点，也就是 20 次里多 1 次。</dd></div>
+<div><dt>在故事里</dt><dd>解释仿真里学的 policy 怎么过视觉这一关。弹球从高处落下，影子一直在动，仿真和真机差得最多，所以帮助最大。</dd></div>
+<div><dt>指标</dt><dd>同 E1，每格真机 20 次。</dd></div>
+<div><dt>怎么评测</dt><dd><ul class="tight">
+<li>部署时开或关 patching，其余不变</li>
+<li>前提是背景基本不动</li>
+</ul></dd></div>
+</dl>
+</div>
+<div class="exp" id="exp-4">
+<h3><span class="exp-n">E4</span>agent 自己搭的仿真有多像？<span class="exp-src">Fig. 2，§V-C</span></h3>
+<p>图和读法在 <a href="#stage-1">Stage 1</a>。</p>
+<dl class="exp-notes">
+<div><dt>说明什么</dt><dd><b>越改越像。</b>63 轮从 0.685 到 0.849；最大的一步是第 48 轮对颜色和曝光，0.715 → 0.840。</dd></div>
+<div><dt>在故事里</dt><dd>支撑“不用人插手也能搭出能用的仿真”。</dd></div>
+<div><dt>指标</dt><dd>SSIM：仿真和真实画面的结构相似度，三个相机平均。</dd></div>
+<div><dt>怎么评测</dt><dd><ul class="tight">
+<li>论文只给 Rolling Ball 的曲线</li>
+<li>只比画面，没有单独量化球的运动误差</li>
+<li>没有和别的重建方法比</li>
+</ul></dd></div>
+</dl>
+</div>
+<div class="exp" id="exp-5">
+<h3><span class="exp-n">E5</span>让 agent 自己决定走多久，比固定步长好吗？<span class="exp-src">Fig. 4，§V-C</span></h3>
+<figure class="paper-fig">
+<div class="mat"><img src="2026-12-24-TSAF/fig4.jpg" alt="左：成功率对执行间隔；右：总 token 对执行间隔；虚线是 adaptive"></div>
+<figcaption><b>Fig. 4</b>（作者原图）横轴：每次决定后仿真走多久。实线是 7 个固定值，虚线是 adaptive。左图越高越好，右图越低越好。</figcaption>
+</figure><p class="eyebrow">怎么读这张图</p>
+<ol class="read">
+<li><b>左图：</b>固定步长里最好的是 0.3 秒，60%；adaptive 55%。想得最勤（最左边 0.02 秒）只有 50%。</li>
+<li><b>右图：</b>adaptive 用 5.83M token。只有 0.5 秒更省，但它的成功率最低，35%。</li>
+</ol>
+<dl class="exp-notes">
+<div><dt>说明什么</dt><dd><b>成功率接近最好的固定值，token 更少。</b>55% 对 60%（11 次对 12 次），5.83M 对 6.63M，少约 12%。好处是不用先试一遍哪个步长最好。</dd></div>
+<div><dt>在故事里</dt><dd>说明“什么时候想”也可以交给 agent 决定。</dd></div>
+<div><dt>指标</dt><dd>仿真里 agent 自己接球的成功率，不是真机 policy 的。</dd></div>
+<div><dt>怎么评测</dt><dd><ul class="tight">
+<li>只做了 Rolling Ball，每个设置 20 次</li>
+<li>差一两次就会改变排序，曲线本身也上下跳</li>
+<li>6.63M 是项目页给的数，和图一致</li>
+</ul></dd></div>
+</dl>
+</div>
+</section>
+
+<section id="limits">
+<p class="eyebrow">Limits</p>
+<h2>局限和开放问题</h2>
+<ul class="tight">
+<li><b>仿真搭不出来就没法用（论文自述）。</b>布料这类会变形的东西还很难重建。</li>
+<li><b>背景要基本不动（论文自述）。</b>光照复杂，或很多东西一起动时，换背景的效果会变差。</li>
+<li><b>一个任务一个 policy。</b>换任务要重新录、重新搭、重新训；论文没报告换物体、换桌面的测试。</li>
+<li><b>样本小。</b>每格 20 次，没有误差范围；45% 离论文说的 “reliably” 还有距离。</li>
+<li><b>没有拿人的示范做对比训练。</b>38% 是人直接遥操作的成功率，不是用人的示范训出来的 policy。</li>
+<li><b>token 不算少。</b>项目页：搭三个仿真约 27.7M，收示范约 30.0M（含重试）。作者按每月 100 美元的订阅折算约 3 美元，这是他们的估算，不是 API 价格。</li>
+<li><b>代码还没放出来</b>（项目页写 Coming soon）。</li>
+</ul>
+<p class="note" style="margin-top:.7rem">我读的是项目页上的 PDF（2026-12-19 生成）。arXiv 已有 v2（12-22），这次没能打开逐字对比，数字若有改动以 v2 为准。</p>
+</section>
+
+<section id="for-you">
+<p class="eyebrow">For Robotic harness</p>
+<h2>对我们有什么用</h2>
+<ul class="tight">
+<li><b>给 Runtime 加一个“走多久”。</b>RoboTwin、LIBERO、RoboDojo 都是仿真，可以在 agent 想的时候停住。让动作里多带一个 Δt，由 policy 自己选，再和固定步长比 token 和成功率。</li>
+<li><b>harness 跑出来的成功轨迹可以当训练数据。</b>我们的 Supervisor 已经在留 evidence；筛出成功的，按 Stage 3 的办法扩增，就能训一个上场时不需要 LLM 的小 policy。</li>
+<li><b>评测时分开报两个数：</b>“仿真等 agent”的成功率和“仿真不等”的成功率。这篇的 0% 对可用的示范说明，两者混在一起会把“想得慢”误当成“不会做”。</li>
+</ul>
+</section>
+
+</main>
+
+<footer><div class="frame">来源 <code>Robotic-harness/2026-12-24-TSAF.pdf</code> · <a href="../../index.html">返回 Library</a></div></footer>
+
+<div class="lightbox" hidden><img alt=""></div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<script>
+(() => {
+  const root = document.documentElement;
+  const tok = name => getComputedStyle(root).getPropertyValue(name).trim();
+  const dark = () => root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  let seq = 0;
+
+  function setup() {
+    mermaid.initialize({
+      startOnLoad: false, securityLevel: "loose", theme: "base",
+      flowchart: { htmlLabels: true, curve: "basis", useMaxWidth: false, padding: 10, nodeSpacing: 36, rankSpacing: 46 },
+      themeVariables: {
+        darkMode: dark(), fontFamily: tok("--f-body"), fontSize: "15px",
+        background: tok("--surface"), mainBkg: tok("--surface"), primaryColor: tok("--surface"),
+        primaryTextColor: tok("--ink"), textColor: tok("--ink"), primaryBorderColor: tok("--accent"),
+        lineColor: tok("--muted"), clusterBkg: tok("--bg"), clusterBorder: tok("--rule"),
+        titleColor: tok("--muted"), edgeLabelBackground: tok("--surface")
+      }
+    });
+  }
+
+  async function draw(box) {
+    if (!box.dataset.src) {  // innerHTML keeps the <b>/<br/> label markup that textContent would drop
+      const t = document.createElement("textarea");
+      t.innerHTML = box.querySelector("pre").innerHTML;
+      box.dataset.src = t.value;
+    }
+    try {
+      const sc = document.createElement("div");
+      sc.className = "flow-scroller";
+      sc.innerHTML = (await mermaid.render("flow" + ++seq, box.dataset.src)).svg;
+      box.replaceChildren(sc);
+      scale(sc.querySelector("svg"));
+      const hint = document.createElement("p");
+      hint.className = "scroll-hint"; hint.setAttribute("aria-hidden", "true"); hint.textContent = "\u2190 \u6a2a\u5411\u6eda\u52a8 \u2192";
+      box.append(hint);
+      sc.addEventListener("scroll", () => fit(box), { passive: true });
+      fit(box);
+    } catch (err) {
+      box.innerHTML = "<pre></pre>";
+      box.firstChild.textContent = box.dataset.src;
+      console.error("flowchart failed to parse", err);
+    }
+    box.dataset.drawn = "1";
+  }
+  // Mermaid lays the chart out at natural size (useMaxWidth: false). The SVG then scales with
+  // the box through its viewBox, down to 70% of natural width; narrower boxes scroll it.
+  function scale(svg) {
+    const w = svg && (parseFloat(svg.getAttribute("width")) || (svg.viewBox.baseVal && svg.viewBox.baseVal.width));
+    if (!w) return;
+    svg.style.width = "100%"; svg.style.maxWidth = w + "px"; svg.style.minWidth = Math.round(w * 0.7) + "px"; svg.style.height = "auto";
+  }
+  function fit(box) {
+    const sc = box.querySelector(".flow-scroller");
+    const scrolls = !!sc && sc.scrollWidth > sc.clientWidth + 1;
+    box.classList.toggle("scrolls", scrolls);
+    box.classList.toggle("at-end", scrolls && sc.scrollLeft + sc.clientWidth >= sc.scrollWidth - 1);
+  }
+  // Mermaid cannot measure text inside a closed <details>, so draw a chart when it first shows.
+  async function drawShown() {
+    for (const box of document.querySelectorAll(".flow:not([data-drawn])"))
+      if (!box.closest("details:not([open])")) await draw(box);
+  }
+  async function redraw() {
+    setup();
+    document.querySelectorAll(".flow[data-drawn]").forEach(b => delete b.dataset.drawn);
+    await drawShown();
+  }
+
+  function openFromHash() {
+    const el = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+    if (el && el.tagName === "DETAILS" && !el.open) { el.open = true; el.scrollIntoView(); }
+  }
+
+  const expand = document.getElementById("expand-all");
+  expand?.addEventListener("click", () => {
+    const all = [...document.querySelectorAll("details.stage")];
+    const open = !all.every(d => d.open);
+    all.forEach(d => { d.open = open; });
+    expand.textContent = open ? "全部收起" : "全部展开";
+  });
+
+  const box = document.querySelector(".lightbox");
+  document.addEventListener("click", e => {
+    const img = e.target.closest(".paper-fig img");
+    if (img) { box.firstChild.src = img.src; box.firstChild.alt = img.alt; box.hidden = false; }
+    else if (e.target.closest(".lightbox")) box.hidden = true;
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") box.hidden = true; });
+
+  if (!window.mermaid) return;  // offline: the <pre> sources stay readable
+  addEventListener("hashchange", openFromHash);
+  addEventListener("resize", () => document.querySelectorAll(".flow[data-drawn]").forEach(fit));
+  document.addEventListener("toggle", e => { if (e.target.open) drawShown(); }, true);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
+  new MutationObserver(redraw).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => { setup(); openFromHash(); drawShown(); });
+})();
+</script>
+<!-- library.js (build_index.py copies it to the library root) puts the star in the top bar.
+     A temporary page has no library: delete the next line. -->
+<script src="../../library.js"></script>
+</body>
+</html>
